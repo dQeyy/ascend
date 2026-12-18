@@ -1,7 +1,7 @@
 const fs = require('fs');
 const read = f => fs.readFileSync(f, 'utf8');
-const css = read('src/style.css'), engine = read('src/engine.js'), app = read('src/app.js'), exdata = read('src/exdata.js');
-const VERSION = 'v2-' + Date.now();
+const css = read('src/style.css'), engine = read('src/engine.js'), art = read('src/art.js'), app = read('src/app.js'), exdata = read('src/exdata.js');
+const VERSION = 'v3-' + Date.now();
 const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -29,6 +29,9 @@ ${exdata}
 </script>
 <script>
 ${engine}
+</script>
+<script>
+${art}
 </script>
 <script>
 ${app}

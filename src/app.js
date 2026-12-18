@@ -1,7 +1,7 @@
 /* ASCEND v2 UI: phone-first. Depends on window.Engine and window.EXDB. Data stays on the device (localStorage). */
 (function () {
   'use strict';
-  var E = window.Engine, C = E.C, EXDB = window.EXDB || {};
+  var E = window.Engine, C = E.C, EXDB = window.EXDB || {}, A = window.Art;
   var KEY = 'ascend.v2';
   var mem = null;
 
@@ -29,7 +29,7 @@
 
   /* ---------- validation, storage ---------- */
   var ENUMS = { sex: ['male', 'female'], pace: ['steady', 'max'], equipment: ['none', 'dumbbells', 'gym'], experience: ['beginner', 'trained'],
-                dietStyle: ['balanced', 'lowcarb', 'lowfat', 'fasting'], foodPref: ['any', 'vegetarian'], workoutTime: ['morning', 'midday', 'evening'],
+                dietStyle: ['balanced', 'lowcarb', 'lowfat', 'fasting'], foodPref: ['any', 'vegetarian'], workoutTime: ['morning', 'midday', 'evening'], path: ['guardian', 'warrior', 'ranger'],
                 cardioType: ['walk', 'incline', 'run', 'bike', 'spin', 'row', 'rope', 'elliptical', 'stairs'] };
   var BOOLS = ['physicalJob', 'pregnant', 'eatingDisorder', 'diabetesMeds', 'gallstones', 'clinicianCleared'];
   function validateProfile(p) {
@@ -86,7 +86,8 @@
   function cleanState(d) {
     d = d && typeof d === 'object' ? d : {};
     return { profile: cleanProfile(d.profile), entries: cleanEntries(d.entries), maintenance: d.maintenance === true,
-             settings: { units: d.settings && d.settings.units === 'imperial' ? 'imperial' : 'metric' } };
+             settings: { units: d.settings && d.settings.units === 'imperial' ? 'imperial' : 'metric',
+                         msgHidden: d.settings && typeof d.settings.msgHidden === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.settings.msgHidden) ? d.settings.msgHidden : null } };
   }
   function load() {
     var raw = null;
@@ -105,7 +106,7 @@
   var S = load();
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
   var view = S.profile ? 'today' : 'welcome';
-  var day = today(), planTab = 'training', mealDay = E.weekdayOf(today()), step = 0, draft = null, lastView = null;
+  var day = today(), planTab = 'training', mealDay = E.weekdayOf(today()), step = 0, draft = null, lastView = null, editOne = null, forgeTimer = null;
 
   function ctx() {
     var es = Object.keys(S.entries).sort().map(function (k) { return S.entries[k]; });
@@ -134,18 +135,26 @@
       bindData();
     }
   }
+  var FLOW = { welcome: 1, setup: 1, forge: 1, reveal: 1, rules: 1, oath: 1 };
   function renderInner() {
     var locked = S.profile && !E.screen(S.profile).ok;
-    var showTabs = S.profile && !locked && view !== 'welcome' && view !== 'setup';
+    if (!S.profile && !FLOW[view]) view = 'welcome';
+    if (S.profile && (view === 'welcome' || ((view === 'reveal' || view === 'rules' || view === 'oath' || view === 'forge') && !draft))) view = 'today';
+    var showTabs = S.profile && !locked && !FLOW[view];
     var body;
-    if (!S.profile && view !== 'setup') body = welcomeView();
+    if (view === 'welcome') body = welcomeView();
     else if (view === 'setup') body = setupView();
+    else if (view === 'forge') body = forgeView();
+    else if (view === 'reveal') body = revealView();
+    else if (view === 'rules') body = rulesView();
+    else if (view === 'oath') body = oathView();
     else if (locked) body = lockView();
     else body = ({ today: todayView, status: statusView, plan: planView, settings: settingsView }[view] || todayView)();
+    var bare = FLOW[view] && view !== 'welcome';
     $('#app').innerHTML =
-      '<header class="top"><div class="logo">ASCEND<small>BODY LEVELING SYSTEM</small></div>' +
-      (showTabs ? '<button class="iconbtn" data-go="settings" aria-label="Settings">' + ICON.gear + '</button>' : '') + '</header>' +
-      '<main class="pad' + (view !== lastView ? ' fresh' : '') + '" id="main">' + body + '</main>' +
+      (bare ? '' : '<header class="top"><div class="logo">ASCEND<small>BODY LEVELING SYSTEM</small></div>' +
+      (showTabs ? '<button class="iconbtn" data-go="settings" aria-label="Settings">' + ICON.gear + '</button>' : '') + '</header>') +
+      '<main class="pad' + (bare ? ' bare' : '') + (FLOW[view] ? ' flow' : '') + (view !== lastView ? ' fresh' : '') + '" id="main">' + body + '</main>' +
       (showTabs ? '<nav class="tabbar">' +
         [['today', 'Today', ICON.sword], ['status', 'Status', ICON.user], ['plan', 'Plan', ICON.scroll]].map(function (t) {
           return '<button data-go="' + t[0] + '" class="' + (view === t[0] ? 'on' : '') + '">' + t[2] + '<span>' + t[1] + '</span></button>';
@@ -153,6 +162,7 @@
     lastView = view;
     bind();
     if (view === 'status') drawChart();
+    if (view === 'forge') runForge();
   }
 
   var ICON = {
@@ -168,94 +178,176 @@
     food: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 3v8a3 3 0 0 0 6 0V3M7 3v18M17 21V3c-2 1-3 4-3 7s1 4 3 4"/></svg>'
   };
 
+  /* ---------- welcome + one-question-per-screen setup ---------- */
   function standalone() { return window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); }
-  /* ---------- welcome / setup wizard ---------- */
   function welcomeView() {
-    return '<section class="hero"><div class="hero-sigil">' + sigil() + '</div>' +
+    return '<section class="hero"><div class="hero-art">' + A.hunter(210) + '</div>' +
       '<p class="sys center">[ SYSTEM ]</p><h1 class="center">You have been chosen.</h1>' +
-      '<p class="center dim">Answer a few questions. The System will give you a daily quest: today\u2019s workout with photos, sets and reps, and today\u2019s meals. Tick them off as you go and level up. Skip a workout and you pay a penalty next time.</p>' +
+      '<p class="center dim">Answer a few questions. The System will forge your plan from real research: today\u2019s workout with photos, sets and reps, and today\u2019s meals. Clear daily quests to level up. Skip a workout and you pay a penalty.</p>' +
       (!standalone() ? '<div class="alert info small">On iPhone, install first: tap <b>Share</b> \u2192 <b>Add to Home Screen</b>, then open ASCEND from your home screen. Data saved in Safari stays in Safari.</div>' : '') +
-      '<button class="btn big" data-go="setup">Accept</button></section>';
+      '</section><div class="cta"><button class="btn big" data-go="setup">Begin awakening</button></div>';
   }
-  function sigil() {
-    return '<svg viewBox="0 0 120 120" width="120" height="120"><defs><filter id="gl"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>' +
-      '<g fill="none" stroke="#3fa9ff" stroke-width="2" filter="url(#gl)"><circle cx="60" cy="60" r="52" opacity=".5"/><circle cx="60" cy="60" r="44" stroke-dasharray="4 6"/>' +
-      '<path d="M60 18 92 84H28z" opacity=".9"/><path d="M60 40 76 76H44z" stroke="#8b5cf6"/><path d="M60 92v10M18 60H8M112 60h-10"/></g></svg>';
+  function sigil() { return A.gate(120); }
+
+  function ocard(o, cur, name) {
+    return '<button type="button" class="opt' + (String(cur) === String(o[0]) ? ' on' : '') + '" data-opt="' + name + '" data-val="' + esc(o[0]) + '">' +
+      (o[3] ? '<span class="ovis">' + o[3] + '</span>' : '') + '<span class="otxt"><b>' + o[1] + '</b>' + (o[2] ? '<small>' + o[2] + '</small>' : '') + '</span><span class="ochk">' + ICON.check + '</span></button>';
+  }
+  function cards(name, opts, cur, grid) { return '<div class="opts' + (grid ? ' grid' : '') + '">' + opts.map(function (o) { return ocard(o, cur, name); }).join('') + '</div>'; }
+  function photo(id) { var db = EXDB[id]; return db ? '<span class="ophoto"><img src="' + db.img[0] + '" alt=""></span>' : A.icon('target', 32); }
+  function bigNum(id, val, unit, mode) { return '<div class="bignum"><input id="' + id + '" type="number" inputmode="' + (mode || 'decimal') + '" step="0.1" value="' + esc(val == null ? '' : val) + '"><span>' + unit + '</span></div>'; }
+  function optVal(name) { var b = document.querySelector('[data-opt="' + name + '"].on'); return b ? b.dataset.val : null; }
+
+  // Each question: id, art (icon), title, sub, body(p), read(p) -> errors. Answers live in `draft` until the oath.
+  var Q = [
+    { id: 'name', icon: 'user', title: 'What should the System call you?', sub: 'Your hunter name. You can leave it empty.',
+      body: function (p) { return '<input id="q_name" class="bigtext" maxlength="24" autocomplete="nickname" placeholder="Hunter" value="' + esc(p.name || '') + '">'; },
+      read: function (p) { p.name = ($('#q_name').value || '').trim().slice(0, 24); return []; } },
+    { id: 'path', icon: 'crown', title: 'Choose your path', sub: 'This sets your emblem and title. Your plan always trains strength and cardio.',
+      body: function (p) { return cards('path', ['warrior', 'ranger', 'guardian'].map(function (k) { return [k, A.PATHS[k].name, A.PATHS[k].line, A.emblem(k, 56)]; }), p.path); },
+      read: function (p) { p.path = optVal('path'); return p.path ? [] : ['Choose a path.']; } },
+    { id: 'sex', icon: 'user', title: 'Your body type', sub: 'The calorie formula is different for men and women (\u00a73.1).',
+      body: function (p) { return cards('sex', [['male', 'Male', '', A.icon('male', 34)], ['female', 'Female', '', A.icon('female', 34)]], p.sex, true); },
+      read: function (p) { p.sex = optVal('sex'); return p.sex ? [] : ['Choose one.']; } },
+    { id: 'age', icon: 'calendar', title: 'How old are you?', sub: 'Your burn rate drops a little with age.',
+      body: function (p) { return bigNum('q_age', p.age, 'years', 'numeric'); },
+      read: function (p) { p.age = fnum($('#q_age').value); return p.age >= 13 && p.age <= 100 ? [] : ['Age must be between 13 and 100.']; } },
+    { id: 'height', icon: 'ruler', title: 'How tall are you?', sub: '',
+      body: function (p) {
+        var units = seg('units', [['metric', 'cm'], ['imperial', 'ft / in']], S.settings.units);
+        if (!imp()) return units + bigNum('q_h', p.heightCm ? E.round(p.heightCm, 1) : '', 'cm');
+        var hIn = p.heightCm ? Math.round(p.heightCm / C.IN_TO_CM) : null;
+        return units + '<div class="row2"><div class="bignum"><input id="q_hft" type="number" inputmode="numeric" value="' + (hIn ? Math.floor(hIn / 12) : '') + '"><span>ft</span></div><div class="bignum"><input id="q_hin" type="number" inputmode="numeric" value="' + (hIn != null ? hIn % 12 : '') + '"><span>in</span></div></div>';
+      },
+      read: function (p) {
+        p.heightCm = imp() ? (((fnum(($('#q_hft') || {}).value) || 0) * 12 + (fnum(($('#q_hin') || {}).value) || 0)) * C.IN_TO_CM || null) : fnum(($('#q_h') || {}).value);
+        return p.heightCm >= 120 && p.heightCm <= 230 ? [] : ['Height must be between 120 and 230 cm (3 ft 11 in to 7 ft 6 in).'];
+      } },
+    { id: 'weight', icon: 'scale', title: 'What do you weigh today?', sub: 'Weigh in the morning, after the bathroom (\u00a710).',
+      body: function (p) { return seg('units', [['metric', 'kg'], ['imperial', 'lb']], S.settings.units) + bigNum('q_w', wVal(p.weightKg), uW()); },
+      read: function (p) { p.weightKg = wIn($('#q_w').value); return p.weightKg >= 35 && p.weightKg <= 300 ? [] : ['Weight must be between 35 and 300 kg (77 to 660 lb).']; } },
+    { id: 'goal', icon: 'target', title: 'How much do you want to lose?', sub: '',
+      body: function (p) {
+        var gw = p.weightKg && p.goalLossKg ? p.weightKg - p.goalLossKg : null;
+        return bigNum('q_goal', wVal(p.goalLossKg), uW()) + '<p class="dim center" id="q_goalnote">' + (gw ? 'Goal weight: <b>' + esc(wOut(gw)) + '</b>' : 'Your milestones will be 5%, 10% and 15% of your start weight (\u00a74).') + '</p>';
+      },
+      read: function (p) {
+        p.goalLossKg = wIn($('#q_goal').value);
+        if (!(p.goalLossKg > 0)) return ['Enter how much you want to lose.'];
+        var gc = E.goalCheck(p); return gc.ok ? [] : [gc.note + (imp() ? ' (' + wOut(gc.maxLossKg) + ')' : '')];
+      } },
+    { id: 'pace', icon: 'bolt', title: 'Choose your pace', sub: 'Both stay inside the safe range (\u00a74).',
+      body: function (p) { return cards('pace', [['steady', 'Steady', '500 kcal a day below your burn. About 0.45 kg (1 lb) a week.', A.icon('shield', 34)], ['max', 'Fastest safe', 'Up to 1% of your weight or 0.9 kg (2 lb) a week, whichever is less.', A.icon('bolt', 34)]], p.pace); },
+      read: function (p) { p.pace = optVal('pace'); return p.pace ? [] : ['Choose a pace.']; } },
+    { id: 'rest', icon: 'moon', title: 'Pick your rest days', sub: 'Tap the days you will NOT train.',
+      body: function (p) {
+        return '<div class="weekpick">' + E.DAY_NAMES.map(function (d, i) { var r = p.restDays.indexOf(i) !== -1; return '<button type="button" data-rest="' + i + '" class="' + (r ? 'rest' : 'train') + '"><span>' + d + '</span>' + A.icon(r ? 'moon' : 'flame', 22) + '<small>' + (r ? 'Rest' : 'Train') + '</small></button>'; }).join('') + '</div>' +
+          '<p class="center"><b>' + (7 - p.restDays.length) + '</b> training days a week</p>';
+      },
+      read: function (p) { return p.restDays.length <= 6 ? [] : ['Leave at least one training day.']; } },
+    { id: 'minutes', icon: 'clock', title: 'How much time can you train each day?', sub: 'Strength sessions use up to 50 minutes; the rest becomes cardio.',
+      body: function (p) {
+        return '<div class="stepper big"><button type="button" data-min="-5">\u2212</button><input id="q_min" type="number" inputmode="numeric" value="' + esc(p.dailyMinutes || 45) + '"><span>min</span><button type="button" data-min="5">+</button></div>' +
+          '<div class="chips center">' + [20, 30, 45, 60, 90].map(function (m) { return '<button type="button" data-minset="' + m + '" class="' + (p.dailyMinutes === m ? 'on' : '') + '">' + m + ' min</button>'; }).join('') + '</div>';
+      },
+      read: function (p) { p.dailyMinutes = fnum($('#q_min').value); return p.dailyMinutes >= 10 && p.dailyMinutes <= 180 ? [] : ['Training time must be between 10 and 180 minutes.']; } },
+    { id: 'time', icon: 'sun', title: 'When do you usually train?', sub: '',
+      body: function (p) { return cards('workoutTime', [['morning', 'Morning', 'Before work or school', A.icon('sunrise', 34)], ['midday', 'Midday', 'Lunch break', A.icon('sun', 34)], ['evening', 'Evening', 'After the day is done', A.icon('moon', 34)]], p.workoutTime); },
+      read: function (p) { p.workoutTime = optVal('workoutTime'); return p.workoutTime ? [] : ['Choose one.']; } },
+    { id: 'equipment', icon: 'dumbbell', title: 'Where will you train?', sub: 'The System picks exercises you can actually do.',
+      body: function (p) { return cards('equipment', [['none', 'Home, no equipment', 'Push-ups, squats, lunges, planks', photo('Pushups')], ['dumbbells', 'Dumbbells', 'Goblet squats, rows, presses', photo('Goblet_Squat')], ['gym', 'Gym', 'Barbell, machines and cables', photo('Barbell_Bench_Press_-_Medium_Grip')]], p.equipment); },
+      read: function (p) { p.equipment = optVal('equipment'); if (p.equipment && !draft._cardioSet) p.cardioType = p.equipment === 'gym' ? 'incline' : 'walk'; return p.equipment ? [] : ['Choose one.']; } },
+    { id: 'experience', icon: 'crown', title: 'Your lifting experience', sub: '',
+      body: function (p) { return cards('experience', [['beginner', 'New or returning', '3 sets of 8\u201312 reps. Learn the moves first.', A.icon('seed', 34)], ['trained', 'I lift regularly', '4 sets of 6\u201312 reps, interval cardio, more protein (\u00a75.2).', A.icon('crown', 34)]], p.experience); },
+      read: function (p) { p.experience = optVal('experience'); return p.experience ? [] : ['Choose one.']; } },
+    { id: 'cardio', icon: 'flame', title: 'Pick your cardio', sub: 'You need 150\u2013300 minutes a week for real fat loss (\u00a76).',
+      body: function (p) { return cards('cardioType', Object.keys(E.CARDIO_TYPES).map(function (k) { return [k, E.CARDIO_TYPES[k][0], '', photo(E.CARDIO_TYPES[k][1])]; }), p.cardioType, true) +
+        '<label class="check"><input type="checkbox" id="q_job"' + (p.physicalJob ? ' checked' : '') + '>My job is physical (on my feet, lifting)</label>'; },
+      read: function (p) { p.cardioType = optVal('cardioType'); draft._cardioSet = true; p.physicalJob = $('#q_job').checked; return p.cardioType ? [] : ['Choose one.']; } },
+    { id: 'diet', icon: 'plate', title: 'How do you like to eat?', sub: 'Any style works when calories match (\u00a72). Pick the one you can stick to.',
+      body: function (p) { return cards('dietStyle', [['balanced', 'Balanced', 'A bit of everything', A.icon('plate', 34)], ['lowcarb', 'Lower carb', 'More protein and fat, less bread and rice', A.icon('meat', 34)], ['lowfat', 'Lower fat', 'More carbs, less oil and fatty food', A.icon('bread', 34)], ['fasting', 'Intermittent fasting 16:8', 'Eat only between 12:00 and 20:00', A.icon('clock', 34)]], p.dietStyle); },
+      read: function (p) { var v = optVal('dietStyle'); if (v && v !== p.dietStyle) p.mealsPerDay = v === 'fasting' ? 2 : 4; p.dietStyle = v; return v ? [] : ['Choose one.']; } },
+    { id: 'meals', icon: 'plate', title: 'How many meals a day?', sub: '',
+      body: function (p) {
+        return p.dietStyle === 'fasting'
+          ? cards('mealsPerDay', [['2', '2 meals', '12:00 and 19:30', A.icon('plate', 34)], ['3', '2 meals + a snack', '12:00, 15:30 and 19:30', A.icon('drop', 34)]], String(p.mealsPerDay === 3 ? 3 : 2))
+          : cards('mealsPerDay', [['3', '3 meals', 'Breakfast, lunch and dinner', A.icon('plate', 34)], ['4', '3 meals + a snack', 'Plus an afternoon snack', A.icon('drop', 34)]], String(p.mealsPerDay === 3 ? 3 : 4));
+      },
+      read: function (p) { p.mealsPerDay = +optVal('mealsPerDay'); return p.mealsPerDay ? [] : ['Choose one.']; } },
+    { id: 'food', icon: 'leaf', title: 'What do you eat?', sub: '',
+      body: function (p) { return cards('foodPref', [['any', 'Everything', 'Meat, fish, eggs, dairy, plants', A.icon('meat', 34)], ['vegetarian', 'Vegetarian', 'No meat or fish', A.icon('leaf', 34)]], p.foodPref, true); },
+      read: function (p) { p.foodPref = optVal('foodPref'); return p.foodPref ? [] : ['Choose one.']; } },
+    { id: 'safety', icon: 'heart', title: 'Safety check', sub: 'Some people need a doctor\u2019s plan instead (\u00a78.3). Tick anything that applies.',
+      body: function (p) { return chk('q_preg', 'I am pregnant or breastfeeding', p.pregnant) + chk('q_ed', 'I have a history of an eating disorder', p.eatingDisorder) +
+        chk('q_dm', 'I take diabetes medication', p.diabetesMeds) + chk('q_gs', 'I have gallstones', p.gallstones) + chk('q_clr', 'A clinician has cleared me for a calorie deficit', p.clinicianCleared); },
+      read: function (p) { p.pregnant = $('#q_preg').checked; p.eatingDisorder = $('#q_ed').checked; p.diabetesMeds = $('#q_dm').checked; p.gallstones = $('#q_gs').checked; p.clinicianCleared = $('#q_clr').checked; return []; } }
+  ];
+  function qIndex(id) { for (var i = 0; i < Q.length; i++) if (Q[i].id === id) return i; return 0; }
+  function newDraft() {
+    return { name: '', path: null, sex: null, age: null, heightCm: null, weightKg: null, goalLossKg: null, pace: 'steady', restDays: [5, 6], dailyMinutes: 45,
+      workoutTime: 'evening', equipment: null, experience: null, cardioType: 'walk', dietStyle: 'balanced', mealsPerDay: 4, foodPref: 'any' };
   }
 
-  var STEPS = ['Body scan', 'Training', 'Fuel', 'Safety'];
   function setupView() {
-    var p = draft || { sex: 'male', dailyMinutes: 45, restDays: [5, 6], equipment: 'none', experience: 'beginner', cardioType: 'walk',
-      workoutTime: 'evening', dietStyle: 'balanced', mealsPerDay: 4, foodPref: 'any', pace: 'steady' };
-    draft = p;
-    var u = imp(), html = '<section class="win"><div class="steps">' + STEPS.map(function (s, i) { return '<span class="' + (i === step ? 'on' : i < step ? 'done' : '') + '">' + (i + 1) + '</span>'; }).join('') + '</div>' +
-      '<h2>[ ' + (step + 1) + '/4 ] ' + STEPS[step] + '</h2><form id="wiz" novalidate>';
-    if (step === 0) {
-      html += seg('units', [['metric', 'kg / cm'], ['imperial', 'lb / ft']], S.settings.units) +
-        field('Hunter name (optional)', '<input id="f_name" maxlength="24" autocomplete="nickname" value="' + esc(p.name || '') + '">') +
-        field('Sex', seg('sex', [['male', 'Male'], ['female', 'Female']], p.sex)) +
-        field('Age', '<input id="f_age" type="number" inputmode="numeric" value="' + esc(p.age || '') + '">') +
-        heightField(p, u) +
-        field('Current weight (' + uW() + ')', '<input id="f_w" type="number" inputmode="decimal" step="0.1" value="' + esc(wVal(p.weightKg)) + '">') +
-        field('How much do you want to lose? (' + uW() + ')', '<input id="f_goal" type="number" inputmode="decimal" step="0.1" value="' + esc(wVal(p.goalLossKg)) + '">');
-    } else if (step === 1) {
-      html += field('Rest days (tap to choose)', '<div class="chips" id="f_rest">' + E.DAY_NAMES.map(function (d, i) { return '<button type="button" data-rest="' + i + '" class="' + (p.restDays.indexOf(i) !== -1 ? 'on' : '') + '">' + d + '</button>'; }).join('') + '</div><div class="hint">' + (7 - p.restDays.length) + ' training days a week</div>') +
-        field('Time for training each day', '<div class="stepper"><button type="button" data-min="-5">\u2212</button><input id="f_min" type="number" inputmode="numeric" value="' + esc(p.dailyMinutes) + '"><span>min</span><button type="button" data-min="5">+</button></div>') +
-        field('When do you usually train?', seg('workoutTime', [['morning', 'Morning'], ['midday', 'Midday'], ['evening', 'Evening']], p.workoutTime)) +
-        field('Where do you train?', seg('equipment', [['none', 'Home, no gear'], ['dumbbells', 'Dumbbells'], ['gym', 'Gym']], p.equipment)) +
-        field('Lifting experience', seg('experience', [['beginner', 'New / returning'], ['trained', 'Lift regularly']], p.experience)) +
-        field('Favourite cardio', '<select id="f_cardio">' + Object.keys(E.CARDIO_TYPES).map(function (k) { return '<option value="' + k + '"' + (p.cardioType === k ? ' selected' : '') + '>' + E.CARDIO_TYPES[k][0] + '</option>'; }).join('') + '</select>') +
-        '<label class="check"><input type="checkbox" id="f_job"' + (p.physicalJob ? ' checked' : '') + '>My job is physical (on my feet, lifting)</label>';
-    } else if (step === 2) {
-      html += field('Pace', seg('pace', [['steady', 'Steady'], ['max', 'Fastest safe']], p.pace) + '<div class="hint">Steady: about 0.45 kg a week. Fastest safe: up to 1% of your weight or 0.9 kg a week ' + cite('\u00a74') + '</div>') +
-        field('Eating style', '<select id="f_diet">' + [['balanced', 'Balanced'], ['lowcarb', 'Lower carb'], ['lowfat', 'Lower fat'], ['fasting', 'Intermittent fasting 16:8']].map(function (o) { return '<option value="' + o[0] + '"' + (p.dietStyle === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><div class="hint">Any style works at the same calories ' + cite('\u00a72') + '</div>') +
-        (p.dietStyle === 'fasting'
-          ? field('Meals per day', seg('mealsPerDay', [['2', '2 meals'], ['3', '2 meals + snack']], String(p.mealsPerDay === 3 ? 3 : 2)) + '<div class="hint">All eating happens between 12:00 and 20:00, then you fast for 16 hours.</div>')
-          : field('Meals per day', seg('mealsPerDay', [['3', '3 meals'], ['4', '3 meals + snack']], String(p.mealsPerDay === 3 ? 3 : 4)))) +
-        field('Food', seg('foodPref', [['any', 'Everything'], ['vegetarian', 'Vegetarian']], p.foodPref));
-    } else {
-      html += '<p class="dim">Some people need a doctor\u2019s plan instead ' + cite('\u00a78.3') + '. Tick anything that applies.</p>' +
-        chk('f_preg', 'I am pregnant or breastfeeding', p.pregnant) + chk('f_ed', 'I have a history of an eating disorder', p.eatingDisorder) +
-        chk('f_dm', 'I take diabetes medication', p.diabetesMeds) + chk('f_gs', 'I have gallstones', p.gallstones) +
-        chk('f_clr', 'A clinician has cleared me for a calorie deficit', p.clinicianCleared);
-    }
-    html += '<div id="ferr"></div><div class="wizbtns">' + (step > 0 ? '<button type="button" class="btn ghost" id="back">Back</button>' : (S.profile ? '<button type="button" class="btn ghost" data-go="settings">Cancel</button>' : '<span></span>')) +
-      '<button class="btn" type="submit">' + (step === 3 ? (S.profile ? 'Save' : 'Awaken') : 'Next') + '</button></div></form></section>';
-    return html;
+    if (!draft) draft = S.profile ? JSON.parse(JSON.stringify(S.profile)) : newDraft();
+    var q = Q[step], single = !!editOne;
+    var pct = Math.round((step + 1) / Q.length * 100);
+    return (single ? '' : '<div class="qprog"><i style="width:' + pct + '%"></i></div><div class="qcount">' + (step + 1) + ' / ' + Q.length + '</div>') +
+      '<section class="qscreen"><div class="qicon">' + A.icon(q.icon, 30) + '</div><h1>' + esc(q.title) + '</h1>' + (q.sub ? '<p class="dim">' + esc(q.sub) + '</p>' : '') +
+      '<form id="qform" novalidate>' + q.body(draft) + '<div id="ferr"></div></form></section>' +
+      '<div class="cta">' + (step > 0 || single ? '<button type="button" class="btn ghost" id="qback">' + (single ? 'Cancel' : 'Back') + '</button>' : '') +
+      '<button type="button" class="btn grow" id="qnext">' + (single ? 'Save' : step === Q.length - 1 ? 'Forge my plan' : 'Next') + '</button></div>';
+  }
+
+  // Plan reveal, after the last question and before the oath.
+  function forgeView() {
+    return '<section class="hero center"><div class="hero-art spin">' + A.gate(190) + '</div><p class="sys">[ SYSTEM ]</p><h1>Forging your plan\u2026</h1>' +
+      '<ul class="forge" id="forge"><li>Reading your body scan</li><li>Calculating your burn (Mifflin\u2013St Jeor)</li><li>Setting a safe deficit</li><li>Building your weekly training</li><li>Writing your meal list</li></ul></section>';
+  }
+  function revealView() {
+    var p = draft, pl = E.buildPlan(p, p.weightKg, {}), n = pl.nutrition, tr = pl.training;
+    var path = A.PATHS[p.path] || A.PATHS.guardian;
+    return '<section class="hero center"><div class="emb">' + A.emblem(p.path, 92) + '</div><p class="sys">[ SYSTEM ] Status assigned</p><h1>' + esc(p.name || 'Hunter') + '</h1>' +
+      '<p class="dim">' + esc(path.name) + ' \u00b7 Rank E \u00b7 Level 1</p></section>' +
+      '<section class="win"><h2>Your plan</h2><div class="grid2">' +
+      stat('Eat', n.targetKcal + ' kcal', 'per day') + stat('Protein', n.proteinG + ' g', 'per day') +
+      stat('Train', tr.strengthPerWeek + '\u00d7 strength', tr.cardioMinWeek + ' min cardio / week') + stat('Goal', wOut(pl.goalWeightKg), pl.projection.slowWeeks ? 'in about ' + pl.projection.fastWeeks + '\u2013' + pl.projection.slowWeeks + ' weeks' : 'in ' + pl.projection.fastWeeks + '+ weeks') +
+      '</div>' + radar(p, pl) + '<p class="hint center">Numbers come from the research: Mifflin\u2013St Jeor burn, a safe deficit, and protein targets.</p></section>' +
+      '<div class="cta"><button class="btn big" id="toRules">Continue</button></div>';
+  }
+  // Plan balance chart: how the plan stacks up against the research targets.
+  function radar(p, pl) {
+    var n = pl.nutrition, tr = pl.training;
+    var axes = [['STR', Math.min(1, tr.strengthPerWeek / 3)], ['AGI', Math.min(1, tr.cardioMinWeek / 300)], ['VIT', 1], ['FUEL', Math.min(1, n.proteinG / (n.proteinRefKg * 1.6))], ['DIS', Math.min(1, (7 - p.restDays.length) / 6)]];
+    var cx = 110, cy = 100, R = 72, pts = [], grid = '', labels = '';
+    axes.forEach(function (a, i) {
+      var ang = -Math.PI / 2 + i * 2 * Math.PI / axes.length, v = Math.max(0.15, a[1]);
+      pts.push((cx + Math.cos(ang) * R * v).toFixed(1) + ',' + (cy + Math.sin(ang) * R * v).toFixed(1));
+      grid += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(ang) * R).toFixed(1) + '" y2="' + (cy + Math.sin(ang) * R).toFixed(1) + '" stroke="rgba(90,170,255,.25)"/>';
+      labels += '<text x="' + (cx + Math.cos(ang) * (R + 16)).toFixed(1) + '" y="' + (cy + Math.sin(ang) * (R + 16) + 4).toFixed(1) + '" fill="#8ea3c7" font-size="11" font-family="monospace" text-anchor="middle">' + a[0] + '</text>';
+    });
+    var ring = function (f) { return '<polygon fill="none" stroke="rgba(90,170,255,.18)" points="' + axes.map(function (a, i) { var ang = -Math.PI / 2 + i * 2 * Math.PI / axes.length; return (cx + Math.cos(ang) * R * f).toFixed(1) + ',' + (cy + Math.sin(ang) * R * f).toFixed(1); }).join(' ') + '"/>'; };
+    return '<svg class="radar" viewBox="0 0 220 200" aria-label="Plan balance">' + ring(1) + ring(0.66) + ring(0.33) + grid +
+      '<polygon points="' + pts.join(' ') + '" fill="rgba(63,169,255,.25)" stroke="#3fa9ff" stroke-width="2"/>' + labels + '</svg>';
+  }
+  function rulesView() {
+    return '<section class="hero center"><div class="hero-art">' + A.icon('skull', 84, '#f43f5e') + '</div><p class="sys" style="color:var(--bad)">[ SYSTEM ] Rules of the gate</p><h1>Hard mode is always on.</h1></section>' +
+      '<section class="win penalty"><ul class="rules">' +
+      '<li>' + A.icon('flame', 22) + '<span><b>Clear your daily quest.</b> Workout, meals, sleep and a morning weigh-in. Each tick earns XP.</span></li>' +
+      '<li>' + A.icon('skull', 22) + '<span><b>Skip a workout and you pay.</b> You lose 30 XP, and a penalty quest of 15 extra cardio minutes is added to your next training day.</span></li>' +
+      '<li>' + A.icon('shield', 22) + '<span><b>Penalties never stack.</b> Rest days stay rest days, so one bad day can\u2019t snowball into over-training.</span></li>' +
+      '<li>' + A.icon('crown', 22) + '<span><b>Rank up from E to S</b> by clearing quests day after day.</span></li></ul></section>' +
+      '<div class="cta"><button class="btn big" id="toOath">I understand</button></div>';
+  }
+  function oathView() {
+    return '<section class="hero center"><div class="hero-art">' + A.hunter(170) + '</div><p class="sys">[ SYSTEM ]</p><h1>Will you accept the quests?</h1>' +
+      '<p class="dim">From today the System gives you a daily quest. Clear it, or face the penalty.</p></section>' +
+      '<div class="cta col"><button class="btn big" id="oathYes">I accept</button><button class="btn ghost" id="oathNo">Not yet</button></div>';
   }
   function field(label, inner) { return '<div class="field"><label>' + label + '</label>' + inner + '</div>'; }
   function seg(name, opts, cur) { return '<div class="seg" data-seg="' + name + '">' + opts.map(function (o) { return '<button type="button" data-val="' + o[0] + '" class="' + (String(cur) === String(o[0]) ? 'on' : '') + '">' + o[1] + '</button>'; }).join('') + '</div>'; }
   function chk(id, l, on) { return '<label class="check"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '>' + l + '</label>'; }
-  function heightField(p, u) {
-    if (!u) return field('Height (cm)', '<input id="f_h" type="number" inputmode="decimal" value="' + esc(p.heightCm ? E.round(p.heightCm, 1) : '') + '">');
-    var hIn = p.heightCm ? Math.round(p.heightCm / C.IN_TO_CM) : null;
-    return field('Height', '<div class="row2"><div class="unit"><input id="f_hft" type="number" inputmode="numeric" value="' + (hIn ? Math.floor(hIn / 12) : '') + '"><span>ft</span></div><div class="unit"><input id="f_hin" type="number" inputmode="numeric" value="' + (hIn != null ? hIn % 12 : '') + '"><span>in</span></div></div>');
-  }
   function segVal(name) { var b = document.querySelector('[data-seg="' + name + '"] .on'); return b ? b.dataset.val : null; }
-  function readStep() {
-    var p = draft, g = function (id) { var el = document.getElementById(id); return el ? el.value : null; }, c = function (id) { var el = document.getElementById(id); return !!(el && el.checked); };
-    var errs = [];
-    if (step === 0) {
-      p.name = (g('f_name') || '').trim().slice(0, 24); p.sex = segVal('sex'); p.age = fnum(g('f_age'));
-      p.heightCm = imp() ? (((fnum(g('f_hft')) || 0) * 12 + (fnum(g('f_hin')) || 0)) * C.IN_TO_CM || null) : fnum(g('f_h'));
-      p.weightKg = wIn(g('f_w')); p.goalLossKg = wIn(g('f_goal'));
-      if (!(p.age >= 13 && p.age <= 100)) errs.push('Age must be between 13 and 100.');
-      if (!(p.heightCm >= 120 && p.heightCm <= 230)) errs.push('Height must be between 120 and 230 cm (3 ft 11 in to 7 ft 6 in).');
-      if (!(p.weightKg >= 35 && p.weightKg <= 300)) errs.push('Weight must be between 35 and 300 kg (77 to 660 lb).');
-      if (!(p.goalLossKg > 0)) errs.push('Enter how much you want to lose.');
-      if (!errs.length) { var gc = E.goalCheck(p); if (!gc.ok) errs.push(gc.note + (imp() ? ' (' + wOut(gc.maxLossKg) + ')' : '')); }
-    } else if (step === 1) {
-      p.dailyMinutes = fnum(g('f_min')); p.workoutTime = segVal('workoutTime'); p.equipment = segVal('equipment'); p.experience = segVal('experience');
-      p.cardioType = g('f_cardio'); p.physicalJob = c('f_job');
-      if (!(p.dailyMinutes >= 10 && p.dailyMinutes <= 180)) errs.push('Training time must be between 10 and 180 minutes.');
-      if (p.restDays.length > 6) errs.push('Leave at least one training day.');
-    } else if (step === 2) {
-      p.pace = segVal('pace'); p.dietStyle = g('f_diet'); p.mealsPerDay = +segVal('mealsPerDay'); p.foodPref = segVal('foodPref');
-    } else {
-      p.pregnant = c('f_preg'); p.eatingDisorder = c('f_ed'); p.diabetesMeds = c('f_dm'); p.gallstones = c('f_gs'); p.clinicianCleared = c('f_clr');
-    }
-    return errs;
-  }
 
   function lockView() {
     var sc = E.screen(S.profile);
@@ -265,19 +357,49 @@
       '<div class="btnrow"><button class="btn" id="editProfile">Change my answers</button><button class="btn ghost" id="exp">Export backup</button></div></section>';
   }
 
-  /* ---------- TODAY ---------- */
-  function todayView() {
-    var x = ctx(), pl = x.plan, n = pl.nutrition, dp = pl.training.week[E.weekdayOf(day)], meals = pl.meals.days[E.weekdayOf(day)].meals;
-    var e = S.entries[day] || cleanEntry({}, day), done = e.done || {};
-    var pen = E.penaltyFor(day, pl.training.week, S.entries, firstDay());
-    var q = E.questStatus(e, n, dp, meals);
+  // How much of a day's quest is done: {got, total, pct, rest}.
+  function dayProgress(d, x) {
+    var pl = x.plan, dp = pl.training.week[E.weekdayOf(d)], meals = pl.meals.days[E.weekdayOf(d)].meals;
+    var e = S.entries[d] || cleanEntry({}, d), done = e.done || {};
+    var pen = E.penaltyFor(d, pl.training.week, S.entries, firstDay());
+    var q = E.questStatus(e, pl.nutrition, dp, meals);
     var total = dp.exercises.length + meals.length + 2 + (dp.type === 'rest' ? 1 : 0) + (pen ? 1 : 0);
     var got = dp.exercises.filter(function (x2) { return done[x2.key]; }).length + meals.filter(function (m, i) { return e.meals[i]; }).length +
       (q.weigh ? 1 : 0) + (q.sleep ? 1 : 0) + (dp.type === 'rest' && e.restOk ? 1 : 0) + (pen && e.penaltyDone ? 1 : 0);
-    var pct = Math.round(got / total * 100), isToday = day === today();
-    var allClear = q.all && (!pen || e.penaltyDone);
-    var html = '<div class="daynav"><button class="iconbtn" id="prevDay" aria-label="Previous day">' + ICON.left + '</button><div><div class="sys">' + (isToday ? 'Daily quest' : 'Quest log') + '</div><b>' + esc(prettyDate(day)) + '</b></div>' +
-      '<button class="iconbtn" id="nextDay" aria-label="Next day"' + (isToday ? ' disabled' : '') + '>' + ICON.right + '</button></div>';
+    return { got: got, total: total, pct: Math.round(got / total * 100), rest: dp.type === 'rest', pen: pen, q: q, e: e, dp: dp, meals: meals,
+             clear: q.all && (!pen || e.penaltyDone), missed: dp.type !== 'rest' && d < today() && d >= firstDay() && !E.workoutDone(dp, e) };
+  }
+  function dayNo() { return Math.max(1, Math.round((Date.parse(today()) - Date.parse(S.profile.createdAt)) / 864e5) + 1); }
+  function weekStrip(x) {
+    var mon = E.addDays(day, -E.weekdayOf(day)), t = today(), min = E.addDays(t, -60), out = '';
+    for (var i = 0; i < 7; i++) {
+      var d = E.addDays(mon, i), fut = d > t, old = d < min, pr = fut || old ? null : dayProgress(d, x);
+      var cls = 'wsd' + (d === day ? ' sel' : '') + (d === t ? ' now' : '') + (fut ? ' fut' : '') + (pr && pr.clear ? ' clear' : '') + (pr && pr.missed ? ' miss' : '');
+      out += '<button class="' + cls + '"' + (fut || old ? ' disabled' : ' data-day="' + d + '"') + '><small>' + E.DAY_NAMES[i].charAt(0) + '</small>' +
+        '<span class="wring" style="--p:' + (pr ? pr.pct : 0) + '"><b>' + (+d.slice(8)) + '</b></span></button>';
+    }
+    return '<div class="weekstrip"><button class="iconbtn" id="prevWeek" aria-label="Previous week">' + ICON.left + '</button><div class="wsdays">' + out + '</div>' +
+      '<button class="iconbtn" id="nextWeek" aria-label="Next week"' + (E.addDays(mon, 7) > t ? ' disabled' : '') + '>' + ICON.right + '</button></div>';
+  }
+  function sysMessage() {
+    var t = today();
+    if (S.settings.msgHidden === t || day !== t) return '';
+    var i = Math.abs(Math.round(Date.parse(t) / 864e5)) % A.MESSAGES.length;
+    return '<section class="msgcard"><div class="msgart">' + A.gate(54) + '</div><div class="grow"><div class="sys">[ SYSTEM ] Message</div><p>' + esc(A.MESSAGES[i]) + '</p></div>' +
+      '<button class="iconbtn" id="msgHide" aria-label="Hide message">\u00d7</button></section>';
+  }
+
+  /* ---------- TODAY ---------- */
+  function todayView() {
+    var x = ctx(), pl = x.plan, n = pl.nutrition, pr = dayProgress(day, x);
+    var dp = pr.dp, meals = pr.meals, e = pr.e, done = e.done || {}, pen = pr.pen, q = pr.q;
+    var total = pr.total, got = pr.got, pct = pr.pct, isToday = day === today(), allClear = pr.clear;
+    var path = A.PATHS[S.profile.path] || A.PATHS.guardian;
+    var html = '<section class="dayhead"><div class="dh-emb">' + A.emblem(S.profile.path, 46) + '</div><div class="grow"><div class="sys">Day ' + dayNo() + ' \u00b7 ' + esc(path.name) + '</div>' +
+      '<div class="hname">' + esc(S.profile.name || 'Hunter') + '</div></div>' +
+      '<div class="pill flame">' + A.icon('flame', 18) + '<b>' + x.st.streak + '</b></div><div class="pill lv">LV <b>' + x.st.level + '</b></div></section>';
+    html += weekStrip(x) + sysMessage();
+    html += '<div class="dayline"><span class="sys">' + (isToday ? 'Daily quest' : 'Quest log') + '</span> <b>' + esc(prettyDate(day)) + '</b>' + (isToday ? '' : ' <button class="btn small ghost" data-day="' + today() + '">Back to today</button>') + '</div>';
     html += '<section class="win questhead' + (allClear ? ' clear' : '') + '"><div class="ring" style="--p:' + pct + '"><b>' + pct + '%</b></div><div><div class="sys">' +
       (allClear ? 'Quest complete' : 'Quest in progress') + '</div><div class="qtitle">' + esc(dp.type === 'rest' ? 'Recovery day' : dp.title + ' \u00b7 ' + dp.minutes + ' min') + '</div>' +
       '<div class="dim small">' + got + ' of ' + total + ' done \u00b7 LV. ' + x.st.level + ' ' + x.st.rank + '-Rank</div></div></section>';
@@ -350,12 +472,13 @@
     var pctXp = Math.round(st.intoLevel / st.needed * 100);
     var lost = p.weightKg - a.currentKg;
     var reached = a.currentKg <= pl.goalWeightKg && x.es.some(function (e) { return e.weightKg; });
-    var html = '<section class="win status"><div class="hunter"><div class="rank ' + st.rank + '">' + st.rank + '</div><div class="grow">' +
+    var html = '<section class="win status"><div class="hunter"><div class="rankbox"><div class="emb">' + A.emblem(p.path, 64) + '</div><div class="rank ' + st.rank + '">' + st.rank + '</div></div><div class="grow">' +
       '<div class="sys">Hunter</div><div class="hname">' + esc(p.name || 'Unnamed hunter') + '</div><div class="mono">LV. ' + st.level + ' \u00b7 ' + st.streak + '-day streak</div>' +
       '<div class="bar"><i style="width:' + pctXp + '%"></i></div><div class="hint">' + st.intoLevel + ' / ' + st.needed + ' XP' + (st.misses ? ' \u00b7 ' + st.misses + ' missed workout' + (st.misses > 1 ? 's' : '') + ' (\u2212' + E.PENALTY.xp + ' XP each)' : '') + '</div></div></div>' +
       '<div class="attrs">' + [['STR', st.STR], ['AGI', st.AGI], ['VIT', st.VIT], ['DIS', st.DIS]].map(function (q) { return '<div class="attr"><b>' + q[1] + '</b><span>' + q[0] + '</span></div>'; }).join('') + '</div>' +
       '<p class="hint">STR: lifts done \u00b7 AGI: cardio minutes \u00b7 VIT: good sleep \u00b7 DIS: days you ate to plan ' + guess('Game layer') + '</p></section>';
 
+    html += calendarView(x);
     var alerts = a.alerts.slice();
     if (pl.underweightNow) alerts.push({ level: 'danger', text: 'Your trend weight is now underweight (BMI ' + pl.bmi + '). The System stopped the deficit and switched you to maintenance. Please check in with a clinician (\u00a78.3).' });
     if (n.noSafeDeficit) alerts.push({ level: 'warn', text: 'Your daily burn (' + n.tdeeKcal + ' kcal) is close to the safe minimum of ' + n.floorKcal + ' kcal, so food alone cannot create a safe deficit. Add training time or walks, or ask a clinician (\u00a78.1).' });
@@ -375,6 +498,25 @@
       '<div class="miles">' + pl.milestones.map(function (m) { var hit = lost >= m.lossKg; return '<div class="mile' + (hit ? ' hit' : '') + '"><b>' + Math.round(m.pct * 100) + '%</b><span>' + wOut(m.weightKg) + '</span></div>'; }).join('') + '</div>' +
       '<p class="hint">Milestones: losing 5\u201310% already improves blood sugar, blood pressure and cholesterol ' + cite('\u00a74') + '. BMI now ' + pl.bmi + ' (' + pl.bmiClass + ').</p></section>';
     return html;
+  }
+  // Last 5 weeks, Monday first. Colour = how much of that day's quest was done.
+  function calendarView(x) {
+    var t = today(), start = E.addDays(t, -E.weekdayOf(t) - 28), cells = '', clear = 0, miss = 0;
+    for (var i = 0; i < 35; i++) {
+      var d = E.addDays(start, i), cls = 'cal', title = '';
+      if (d > t) cls += ' fut';
+      else if (d < S.profile.createdAt) cls += ' pre';
+      else {
+        var pr = dayProgress(d, x);
+        cls += pr.clear ? ' clear' : pr.missed ? ' miss' : pr.pct >= 50 ? ' half' : pr.pct > 0 ? ' some' : pr.rest ? ' rest' : '';
+        if (pr.clear) clear++; if (pr.missed) miss++;
+      }
+      if (d === t) cls += ' now';
+      cells += '<button class="' + cls + '"' + (d <= t && d >= S.profile.createdAt && d >= E.addDays(t, -60) ? ' data-calday="' + d + '"' : ' disabled') + '>' + (+d.slice(8)) + '</button>';
+    }
+    return '<section class="win"><h2>Quest calendar</h2><div class="calgrid">' + E.DAY_NAMES.map(function (n) { return '<span>' + n.charAt(0) + '</span>'; }).join('') + cells + '</div>' +
+      '<div class="legend"><span><i class="c-clear"></i>Cleared</span><span><i class="c-half"></i>Partly</span><span><i class="c-miss"></i>Missed workout</span></div>' +
+      '<p class="hint">' + clear + ' days cleared, ' + miss + ' missed in the last 5 weeks. Tap a day to open its quest.</p></section>';
   }
   function stat(k, v, s) { return '<div class="stat"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + (s || '') + '</div></div>'; }
   function etaText(pr) { if (!isFinite(pr.fastWeeks)) return '\u2014'; return pr.slowWeeks ? pr.fastWeeks + '\u2013' + pr.slowWeeks + ' wk' : pr.fastWeeks + '+ wk'; }
@@ -440,12 +582,19 @@
     var p = S.profile;
     var rest = p.restDays.map(function (d) { return E.DAY_NAMES[d]; }).join(', ') || 'none';
     var hIn = Math.round(p.heightCm / C.IN_TO_CM);
-    return '<section class="win"><h2>Profile</h2><div class="kv">' +
-      kv('Body', (p.sex === 'male' ? 'Male' : 'Female') + ', ' + p.age + ' y, ' + (imp() ? Math.floor(hIn / 12) + ' ft ' + hIn % 12 + ' in' : E.round(p.heightCm) + ' cm')) +
-      kv('Start \u2192 goal', wOut(p.weightKg) + ' \u2192 ' + wOut(p.weightKg - p.goalLossKg)) +
-      kv('Training', p.dailyMinutes + ' min, ' + p.trainingDays + ' days/week, ' + { none: 'home', dumbbells: 'dumbbells', gym: 'gym' }[p.equipment]) +
-      kv('Rest days', rest) + kv('Eating', { balanced: 'Balanced', lowcarb: 'Lower carb', lowfat: 'Lower fat', fasting: 'Intermittent fasting' }[p.dietStyle] + ', ' + (p.dietStyle === 'fasting' ? (p.mealsPerDay === 3 ? 3 : 2) : p.mealsPerDay) + ' meals') +
-      '</div><button class="btn" id="editProfile">Edit answers</button></section>' +
+    var path = A.PATHS[p.path] || A.PATHS.guardian;
+    var rows = [
+      ['name', 'Hunter name', p.name || '\u2014'], ['path', 'Path', path.name], ['sex', 'Body', p.sex === 'male' ? 'Male' : 'Female'], ['age', 'Age', p.age + ' years'],
+      ['height', 'Height', imp() ? Math.floor(hIn / 12) + ' ft ' + hIn % 12 + ' in' : E.round(p.heightCm) + ' cm'], ['weight', 'Start weight', wOut(p.weightKg)],
+      ['goal', 'Goal', 'Lose ' + wOut(p.goalLossKg) + ' \u2192 ' + wOut(p.weightKg - p.goalLossKg)], ['pace', 'Pace', p.pace === 'max' ? 'Fastest safe' : 'Steady'],
+      ['rest', 'Rest days', rest], ['minutes', 'Training time', p.dailyMinutes + ' min a day'], ['time', 'Train in the', p.workoutTime],
+      ['equipment', 'Where', { none: 'Home, no equipment', dumbbells: 'Dumbbells', gym: 'Gym' }[p.equipment]], ['experience', 'Experience', p.experience === 'trained' ? 'Lift regularly' : 'New or returning'],
+      ['cardio', 'Cardio', (E.CARDIO_TYPES[p.cardioType] || E.CARDIO_TYPES.walk)[0] + (p.physicalJob ? ', physical job' : '')],
+      ['diet', 'Eating style', { balanced: 'Balanced', lowcarb: 'Lower carb', lowfat: 'Lower fat', fasting: 'Intermittent fasting 16:8' }[p.dietStyle]],
+      ['meals', 'Meals', p.dietStyle === 'fasting' ? (p.mealsPerDay === 3 ? '2 meals + snack' : '2 meals') : (p.mealsPerDay === 3 ? '3 meals' : '3 meals + snack')],
+      ['food', 'Food', p.foodPref === 'vegetarian' ? 'Vegetarian' : 'Everything'], ['safety', 'Safety check', p.clinicianCleared ? 'Cleared by clinician' : 'Answered']];
+    return '<section class="win"><h2>Your answers</h2><p class="hint">Tap any answer to change it. The plan updates at once.</p><div class="arows">' +
+      rows.map(function (r) { return '<button class="arow" data-edit="' + r[0] + '"><span>' + esc(r[1]) + '</span><b>' + esc(r[2]) + '</b>' + ICON.right + '</button>'; }).join('') + '</div></section>' +
       '<section class="win"><h2>Units</h2>' + seg('unitsS', [['metric', 'kg / cm'], ['imperial', 'lb / ft']], S.settings.units) + '</section>' +
       '<section class="win"><h2>Modes</h2>' +
       (S.maintenance ? '<p>Maintenance mode is on.</p><button class="btn small" data-maint="0">Back to cutting</button>' : '<p class="dim small">Maintenance raises calories to your burn once you reach your goal ' + cite('\u00a712') + '.</p><button class="btn small ghost" data-maint="1">Start maintenance</button>') +
@@ -459,58 +608,106 @@
 
   /* ---------- events ---------- */
   function go(v) {
-    if (v === 'setup') { step = 0; draft = S.profile ? JSON.parse(JSON.stringify(S.profile)) : null; }
+    if (forgeTimer) { clearTimeout(forgeTimer); forgeTimer = null; }
+    if (v === 'setup') { step = 0; editOne = null; draft = S.profile ? JSON.parse(JSON.stringify(S.profile)) : newDraft(); }
     view = v; window.scrollTo(0, 0); render();
+  }
+  function showErr(errs) { var f = $('#ferr'); if (f) f.innerHTML = errs.map(function (t) { return '<div class="alert danger">' + esc(t) + '</div>'; }).join(''); }
+  function draftProfile(p, createdAt) {
+    var c = Object.assign({}, p);
+    c._cardioSet = undefined;
+    c.trainingDays = 7 - c.restDays.length;
+    c.createdAt = createdAt;
+    return c;
+  }
+  // Save the answers as the profile. Returns the error list (empty on success).
+  function commit(p) {
+    var old = S.profile || {};
+    var c = draftProfile(p, old.createdAt || today());
+    if (!(old.tdeeOverride && Math.abs((old.weightKg || 0) - c.weightKg) < 0.05)) c.tdeeOverride = undefined;
+    var clean = cleanProfile(c);
+    if (!clean) { var v = validateProfile(c); return v.length ? v : ['Please check your answers.']; }
+    S.profile = clean; save(); return [];
+  }
+  function runForge() {
+    var li = $$('#forge li'), i = 0;
+    (function nxt() {
+      if (view !== 'forge') return;
+      if (i < li.length) { li[i].classList.add('on'); i++; forgeTimer = setTimeout(nxt, 420); }
+      else forgeTimer = setTimeout(function () { forgeTimer = null; if (view === 'forge') { view = 'reveal'; render(); } }, 500);
+    })();
   }
   function bind() {
     $$('[data-go]').forEach(function (b) { b.onclick = function () { if (b.dataset.go === 'today') day = today(); go(b.dataset.go); }; });
     var ep = $('#editProfile'); if (ep) ep.onclick = function () { go('setup'); };
+    $$('[data-edit]').forEach(function (b) { b.onclick = function () { draft = JSON.parse(JSON.stringify(S.profile)); draft._cardioSet = true; editOne = b.dataset.edit; step = qIndex(editOne); view = 'setup'; window.scrollTo(0, 0); render(); }; });
     $$('[data-seg] button').forEach(function (b) {
       b.onclick = function () {
         var name = b.parentNode.dataset.seg;
         $$('[data-seg="' + name + '"] button').forEach(function (o) { o.classList.toggle('on', o === b); });
-        if (name === 'units') { readStep(); S.settings.units = b.dataset.val; save(); render(); }
+        if (name === 'units') { Q[step].read(draft); S.settings.units = b.dataset.val; save(); render(); }
         else if (name === 'unitsS') { S.settings.units = b.dataset.val; save(); render(); }
         else if (name === 'planTab') { planTab = b.dataset.val; render(); }
         else if (name === 'sleep') { var x = ctx(), before = x.st, e = entry(day, x.plan); var v = +b.dataset.val; e.sleepH = e.sleepH === v ? null : v; afterChange(day, before, x.plan); }
       };
     });
+    $$('[data-opt]').forEach(function (b) {
+      b.onclick = function () { $$('[data-opt="' + b.dataset.opt + '"]').forEach(function (o) { o.classList.toggle('on', o === b); }); var fe = $('#ferr'); if (fe) fe.innerHTML = ''; };
+    });
     $$('[data-rest]').forEach(function (b) {
       b.onclick = function () {
-        readStep();
         var d = +b.dataset.rest, r = draft.restDays, i = r.indexOf(d);
         if (i === -1) { if (r.length >= 6) { toast('Keep at least one training day'); return; } r.push(d); r.sort(); } else r.splice(i, 1);
         render();
       };
     });
-    $$('[data-min]').forEach(function (b) { b.onclick = function () { var el = $('#f_min'); el.value = Math.max(10, Math.min(180, (fnum(el.value) || 0) + +b.dataset.min)); }; });
-    var fd = $('#f_diet');
-    if (fd) fd.onchange = function () {
-      readStep();
-      draft.mealsPerDay = draft.dietStyle === 'fasting' ? 2 : 4;
-      render();
-    };
-    var wz = $('#wiz');
-    if (wz) {
-      wz.onsubmit = function (ev) {
-        ev.preventDefault();
-        var errs = readStep();
-        if (errs.length) { $('#ferr').innerHTML = errs.map(function (t) { return '<div class="alert danger">' + esc(t) + '</div>'; }).join(''); return; }
-        if (step < 3) { step++; window.scrollTo(0, 0); render(); return; }
-        var first = !S.profile, old = S.profile || {};
-        var p = Object.assign({}, draft);
-        p.trainingDays = 7 - p.restDays.length;
-        if (!(old.tdeeOverride && Math.abs((old.weightKg || 0) - p.weightKg) < 0.05)) delete p.tdeeOverride;
-        p.createdAt = old.createdAt || today();
-        var clean = cleanProfile(p);
-        if (!clean) { $('#ferr').innerHTML = '<div class="alert danger">' + esc(validateProfile(p).join(' ') || 'Please check your answers.') + '</div>'; return; }
-        S.profile = clean; save(); draft = null; day = today(); view = 'today'; render();
-        if (E.screen(S.profile).ok) toast(first ? '[ SYSTEM ] Your first quest has arrived.' : '[ SYSTEM ] Plan updated.', 'lvl');
+    $$('[data-min]').forEach(function (b) {
+      b.onclick = function () {
+        var el = $('#q_min'); el.value = Math.max(10, Math.min(180, (fnum(el.value) || 0) + +b.dataset.min));
+        $$('[data-minset]').forEach(function (o) { o.classList.toggle('on', +o.dataset.minset === +el.value); });
       };
-      var bk = $('#back'); if (bk) bk.onclick = function () { readStep(); step--; render(); };
-    }
-    var pd = $('#prevDay'); if (pd) pd.onclick = function () { var d2 = E.addDays(day, -1); if (d2 >= E.addDays(today(), -60)) { day = d2; render(); } };
-    var nd = $('#nextDay'); if (nd) nd.onclick = function () { if (day < today()) { day = E.addDays(day, 1); render(); } };
+    });
+    $$('[data-minset]').forEach(function (b) { b.onclick = function () { $('#q_min').value = b.dataset.minset; $$('[data-minset]').forEach(function (o) { o.classList.toggle('on', o === b); }); }; });
+    var qg = $('#q_goal');
+    if (qg) qg.oninput = function () { var l = wIn(qg.value), n = $('#q_goalnote'); if (n && l > 0 && draft.weightKg) n.innerHTML = 'Goal weight: <b>' + esc(wOut(draft.weightKg - l)) + '</b>'; };
+    var qf = $('#qform'); if (qf) qf.onsubmit = function (ev) { ev.preventDefault(); $('#qnext').click(); };
+    var qn = $('#qnext');
+    if (qn) qn.onclick = function () {
+      var errs = Q[step].read(draft);
+      if (errs.length) { showErr(errs); return; }
+      if (editOne) {
+        var ce = commit(draft); if (ce.length) { showErr(ce); return; }
+        editOne = null; draft = null; view = 'settings'; window.scrollTo(0, 0); render(); toast('[ SYSTEM ] Plan updated.', 'lvl'); return;
+      }
+      if (step < Q.length - 1) { step++; window.scrollTo(0, 0); render(); return; }
+      if (S.profile) {   // full re-run of the questions (from the safety screen)
+        var cr = commit(draft); if (cr.length) { showErr(cr); return; }
+        draft = null; day = today(); view = 'today'; render(); return;
+      }
+      var pv = draftProfile(draft, today()), cl = cleanProfile(pv);
+      if (!cl) { var ve = validateProfile(pv); showErr(ve.length ? ve : ['Please check your answers.']); return; }
+      if (!E.screen(cl).ok) { S.profile = cl; save(); draft = null; view = 'today'; render(); return; }   // goes to the safety screen
+      cl._cardioSet = true; draft = cl; go('forge');
+    };
+    var qb = $('#qback');
+    if (qb) qb.onclick = function () {
+      if (editOne) { editOne = null; draft = null; view = 'settings'; render(); return; }
+      Q[step].read(draft); step--; window.scrollTo(0, 0); render();
+    };
+    var tr = $('#toRules'); if (tr) tr.onclick = function () { go('rules'); };
+    var to = $('#toOath'); if (to) to.onclick = function () { go('oath'); };
+    var oy = $('#oathYes');
+    if (oy) oy.onclick = function () {
+      var ce = commit(draft);
+      if (ce.length) { step = 0; view = 'setup'; render(); showErr(ce); return; }
+      draft = null; day = today(); go('today'); toast('[ SYSTEM ] Your first quest has arrived.', 'lvl');
+    };
+    var on = $('#oathNo'); if (on) on.onclick = function () { draft = null; go('welcome'); };
+    $$('[data-day]').forEach(function (b) { b.onclick = function () { day = b.dataset.day; render(); }; });
+    var pw = $('#prevWeek'); if (pw) pw.onclick = function () { var d2 = E.addDays(day, -7), mn = E.addDays(today(), -60); day = d2 < mn ? mn : d2; render(); };
+    var nw = $('#nextWeek'); if (nw) nw.onclick = function () { var d2 = E.addDays(day, 7); day = d2 > today() ? today() : d2; render(); };
+    $$('[data-calday]').forEach(function (b) { b.onclick = function () { day = b.dataset.calday; go('today'); }; });
+    var mh = $('#msgHide'); if (mh) mh.onclick = function () { S.settings.msgHidden = today(); save(); render(); };
     $$('[data-ex-key]').forEach(function (b) {
       b.onclick = function () {
         var x = ctx(), before = x.st, e = entry(day, x.plan), k = b.dataset.exKey;
