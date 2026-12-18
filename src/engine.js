@@ -137,7 +137,8 @@
       carbG = 50; fatG = Math.max(0, (target - proteinG * 4 - carbG * 4) / 9);
     }
     if (carbG < 0) { carbG = 0; fatG = Math.max(0, (target - proteinG * 4) / 9); }
-    var meals = p.dietStyle === 'fasting' ? 3 : (p.mealsPerDay === 3 ? 3 : 4);
+    // 16:8 fasting: 2 or 3 meals inside the 12:00-20:00 window (§5.1); otherwise 3 meals or 3 + snack.
+    var meals = p.dietStyle === 'fasting' ? (p.mealsPerDay === 3 ? 3 : 2) : (p.mealsPerDay === 3 ? 3 : 4);
     return {
       reeKcal: Math.round(R), activityLevel: level, activityFactor: C.ACTIVITY_FACTORS[level],
       formulaTdee: Math.round(formulaTdee), tdeeKcal: Math.round(tdee), recalibrated: !!p.tdeeOverride,
@@ -392,9 +393,11 @@
 
   function mealPlan(p, nut) {
     var veg = p.foodPref === 'vegetarian' ? 'veg' : 'omni';
-    var slots = nut.meals === 3
-      ? [{ key: 'lunch', label: 'Meal 1', time: '12:00', share: 0.4 }, { key: 'snack', label: 'Meal 2', time: '15:30', share: 0.15 }, { key: 'dinner', label: 'Meal 3', time: '19:30', share: 0.45 }]
-      : [{ key: 'breakfast', label: 'Breakfast', time: '08:00', share: 0.25 }, { key: 'lunch', label: 'Lunch', time: '12:30', share: 0.3 },
+    var fasting = p.dietStyle === 'fasting', slots;
+    if (fasting && nut.meals === 2) slots = [{ key: 'lunch', label: 'Meal 1 (breaks the fast)', time: '12:00', share: 0.45 }, { key: 'dinner', label: 'Meal 2', time: '19:30', share: 0.55 }];
+    else if (fasting) slots = [{ key: 'lunch', label: 'Meal 1 (breaks the fast)', time: '12:00', share: 0.4 }, { key: 'snack', label: 'Meal 2', time: '15:30', share: 0.15 }, { key: 'dinner', label: 'Meal 3', time: '19:30', share: 0.45 }];
+    else if (nut.meals === 3) slots = [{ key: 'breakfast', label: 'Breakfast', time: '08:00', share: 0.3 }, { key: 'lunch', label: 'Lunch', time: '12:30', share: 0.35 }, { key: 'dinner', label: 'Dinner', time: '19:00', share: 0.35 }];
+    else slots = [{ key: 'breakfast', label: 'Breakfast', time: '08:00', share: 0.25 }, { key: 'lunch', label: 'Lunch', time: '12:30', share: 0.3 },
          { key: 'snack', label: 'Snack', time: '16:00', share: 0.15 }, { key: 'dinner', label: 'Dinner', time: '19:30', share: 0.3 }];
     var days = [];
     for (var d = 0; d < 7; d++) {

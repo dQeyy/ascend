@@ -134,4 +134,13 @@ t('QA: meal plan within 10% of target across a sweep', () => {
       d.meals.forEach(m => m.items.forEach(i => assert.ok(i.g <= (/potato|rice|pasta|quinoa/i.test(i.name) ? 500 : 400) || /Spinach|Broccoli|Peppers/.test(i.name), i.g + ' ' + i.name))); });
   }
 });
+t('meals per day by eating style', () => {
+  const m = (ds, mpd) => E.buildPlan({ ...base, dietStyle: ds, mealsPerDay: mpd }).meals.days[0].meals;
+  assert.strictEqual(m('fasting', 2).length, 2); assert.strictEqual(m('fasting', undefined).length, 2); assert.strictEqual(m('fasting', 3).length, 3);
+  assert.ok(m('fasting', 2).every(x => x.time >= '12:00' && x.time <= '20:00'));
+  assert.deepStrictEqual(m('balanced', 3).map(x => x.label), ['Breakfast', 'Lunch', 'Dinner']);
+  assert.strictEqual(m('balanced', 4).length, 4);
+  for (const sex of ['male', 'female']) for (const w of [60, 90, 130]) { const p = { ...base, sex, weightKg: w, goalLossKg: 5, dietStyle: 'fasting', mealsPerDay: 2 }; const n = E.nutrition(p, w);
+    E.mealPlan(p, n).days.forEach(d => { const r = d.total.kcal / n.targetKcal; assert.ok(r > 0.85 && r < 1.1, sex + w + ' ' + d.total.kcal + '/' + n.targetKcal); }); }
+});
 console.log(n, 'tests passed');

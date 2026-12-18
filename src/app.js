@@ -50,7 +50,8 @@
     Object.keys(ENUMS).forEach(function (k) { p[k] = ENUMS[k].indexOf(raw[k]) !== -1 ? raw[k] : ENUMS[k][0]; });
     if (raw.cardioType == null) p.cardioType = p.equipment === 'gym' ? 'incline' : 'walk';
     BOOLS.forEach(function (k) { p[k] = raw[k] === true; });
-    p.mealsPerDay = fnum(raw.mealsPerDay) === 3 ? 3 : 4;
+    var mpd = fnum(raw.mealsPerDay);
+    p.mealsPerDay = p.dietStyle === 'fasting' ? (mpd === 3 ? 3 : 2) : (mpd === 3 ? 3 : 4);
     var rd = Array.isArray(raw.restDays) ? raw.restDays : [5, 6];
     p.restDays = rd.map(fnum).filter(function (d, i, a) { return d != null && d >= 0 && d <= 6 && d % 1 === 0 && a.indexOf(d) === i; }).sort();
     p.trainingDays = 7 - p.restDays.length;
@@ -208,7 +209,9 @@
     } else if (step === 2) {
       html += field('Pace', seg('pace', [['steady', 'Steady'], ['max', 'Fastest safe']], p.pace) + '<div class="hint">Steady: about 0.45 kg a week. Fastest safe: up to 1% of your weight or 0.9 kg a week ' + cite('\u00a74') + '</div>') +
         field('Eating style', '<select id="f_diet">' + [['balanced', 'Balanced'], ['lowcarb', 'Lower carb'], ['lowfat', 'Lower fat'], ['fasting', 'Intermittent fasting 16:8']].map(function (o) { return '<option value="' + o[0] + '"' + (p.dietStyle === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><div class="hint">Any style works at the same calories ' + cite('\u00a72') + '</div>') +
-        field('Meals per day', seg('mealsPerDay', [['3', '3 meals'], ['4', '3 meals + snack']], String(p.mealsPerDay)) + '<div class="hint">Intermittent fasting always uses 3 meals.</div>') +
+        (p.dietStyle === 'fasting'
+          ? field('Meals per day', seg('mealsPerDay', [['2', '2 meals'], ['3', '2 meals + snack']], String(p.mealsPerDay === 3 ? 3 : 2)) + '<div class="hint">All eating happens between 12:00 and 20:00, then you fast for 16 hours.</div>')
+          : field('Meals per day', seg('mealsPerDay', [['3', '3 meals'], ['4', '3 meals + snack']], String(p.mealsPerDay === 3 ? 3 : 4)))) +
         field('Food', seg('foodPref', [['any', 'Everything'], ['vegetarian', 'Vegetarian']], p.foodPref));
     } else {
       html += '<p class="dim">Some people need a doctor\u2019s plan instead ' + cite('\u00a78.3') + '. Tick anything that applies.</p>' +
@@ -441,7 +444,7 @@
       kv('Body', (p.sex === 'male' ? 'Male' : 'Female') + ', ' + p.age + ' y, ' + (imp() ? Math.floor(hIn / 12) + ' ft ' + hIn % 12 + ' in' : E.round(p.heightCm) + ' cm')) +
       kv('Start \u2192 goal', wOut(p.weightKg) + ' \u2192 ' + wOut(p.weightKg - p.goalLossKg)) +
       kv('Training', p.dailyMinutes + ' min, ' + p.trainingDays + ' days/week, ' + { none: 'home', dumbbells: 'dumbbells', gym: 'gym' }[p.equipment]) +
-      kv('Rest days', rest) + kv('Eating', { balanced: 'Balanced', lowcarb: 'Lower carb', lowfat: 'Lower fat', fasting: 'Intermittent fasting' }[p.dietStyle] + ', ' + (p.dietStyle === 'fasting' ? 3 : p.mealsPerDay) + ' meals') +
+      kv('Rest days', rest) + kv('Eating', { balanced: 'Balanced', lowcarb: 'Lower carb', lowfat: 'Lower fat', fasting: 'Intermittent fasting' }[p.dietStyle] + ', ' + (p.dietStyle === 'fasting' ? (p.mealsPerDay === 3 ? 3 : 2) : p.mealsPerDay) + ' meals') +
       '</div><button class="btn" id="editProfile">Edit answers</button></section>' +
       '<section class="win"><h2>Units</h2>' + seg('unitsS', [['metric', 'kg / cm'], ['imperial', 'lb / ft']], S.settings.units) + '</section>' +
       '<section class="win"><h2>Modes</h2>' +
@@ -481,6 +484,12 @@
       };
     });
     $$('[data-min]').forEach(function (b) { b.onclick = function () { var el = $('#f_min'); el.value = Math.max(10, Math.min(180, (fnum(el.value) || 0) + +b.dataset.min)); }; });
+    var fd = $('#f_diet');
+    if (fd) fd.onchange = function () {
+      readStep();
+      draft.mealsPerDay = draft.dietStyle === 'fasting' ? 2 : 4;
+      render();
+    };
     var wz = $('#wiz');
     if (wz) {
       wz.onsubmit = function (ev) {
