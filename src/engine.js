@@ -575,7 +575,8 @@
   function stats(entriesMap, plan, today, startDate) {
     var week = plan.training.week, xp = 0, str = 0, agi = 0, vit = 0, dis = 0, misses = 0;
     var dates = {};
-    Object.keys(entriesMap).forEach(function (k) { if (k <= today) dates[k] = 1; });
+    var setupDay = startDate ? addDays(startDate, -1) : null;   // entries from before the account existed never count
+    Object.keys(entriesMap).forEach(function (k) { if (k <= today && (!setupDay || k >= setupDay)) dates[k] = 1; });
     if (startDate) for (var d = startDate; d < today; d = addDays(d, 1)) dates[d] = 1;
     Object.keys(dates).sort().forEach(function (date) {
       var e = entriesMap[date], dp = week[weekdayOf(date)];

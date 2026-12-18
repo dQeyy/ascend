@@ -220,7 +220,8 @@
         return units + '<div class="row2"><div class="bignum"><input id="q_hft" type="number" inputmode="numeric" value="' + (hIn ? Math.floor(hIn / 12) : '') + '"><span>ft</span></div><div class="bignum"><input id="q_hin" type="number" inputmode="numeric" value="' + (hIn != null ? hIn % 12 : '') + '"><span>in</span></div></div>';
       },
       read: function (p) {
-        p.heightCm = imp() ? (((fnum(($('#q_hft') || {}).value) || 0) * 12 + (fnum(($('#q_hin') || {}).value) || 0)) * C.IN_TO_CM || null) : fnum(($('#q_h') || {}).value);
+        var tin = (fnum(($('#q_hft') || {}).value) || 0) * 12 + (fnum(($('#q_hin') || {}).value) || 0);
+        if (imp()) { if (!(p.heightCm && Math.round(p.heightCm / C.IN_TO_CM) === tin)) p.heightCm = tin * C.IN_TO_CM || null; } else p.heightCm = fnum(($('#q_h') || {}).value);
         return p.heightCm >= 120 && p.heightCm <= 230 ? [] : ['Height must be between 120 and 230 cm (3 ft 11 in to 7 ft 6 in).'];
       } },
     { id: 'weight', icon: 'scale', title: 'What do you weigh today?', sub: 'Weigh in the morning, after the bathroom (\u00a710).',
@@ -234,7 +235,7 @@
       read: function (p) {
         p.goalLossKg = wIn($('#q_goal').value);
         if (!(p.goalLossKg > 0)) return ['Enter how much you want to lose.'];
-        var gc = E.goalCheck(p); return gc.ok ? [] : [gc.note + (imp() ? ' (' + wOut(gc.maxLossKg) + ')' : '')];
+        var gc = E.goalCheck(p); return gc.ok ? [] : [gc.maxLossKg > 0.5 ? 'That goal is too low for your height. The most you can safely aim to lose is ' + wOut(gc.maxLossKg) + ' (\u00a78.3).' : 'You are already at or near the low end of a healthy weight, so the System will not set a weight-loss goal (\u00a78.3).'];
       } },
     { id: 'pace', icon: 'bolt', title: 'Choose your pace', sub: 'Both stay inside the safe range (\u00a74).',
       body: function (p) { return cards('pace', [['steady', 'Steady', '500 kcal a day below your burn. About 0.45 kg (1 lb) a week.', A.icon('shield', 34)], ['max', 'Fastest safe', 'Up to 1% of your weight or 0.9 kg (2 lb) a week, whichever is less.', A.icon('bolt', 34)]], p.pace); },
@@ -263,7 +264,7 @@
     { id: 'cardio', icon: 'flame', title: 'Pick your cardio', sub: 'You need 150\u2013300 minutes a week for real fat loss (\u00a76).',
       body: function (p) { return cards('cardioType', Object.keys(E.CARDIO_TYPES).map(function (k) { return [k, E.CARDIO_TYPES[k][0], '', photo(E.CARDIO_TYPES[k][1])]; }), p.cardioType, true) +
         '<label class="check"><input type="checkbox" id="q_job"' + (p.physicalJob ? ' checked' : '') + '>My job is physical (on my feet, lifting)</label>'; },
-      read: function (p) { p.cardioType = optVal('cardioType'); draft._cardioSet = true; p.physicalJob = $('#q_job').checked; return p.cardioType ? [] : ['Choose one.']; } },
+      read: function (p) { var cv = optVal('cardioType'); if (cv && cv !== p.cardioType) draft._cardioSet = true; p.cardioType = cv; p.physicalJob = $('#q_job').checked; return p.cardioType ? [] : ['Choose one.']; } },
     { id: 'diet', icon: 'plate', title: 'How do you like to eat?', sub: 'Any style works when calories match (\u00a72). Pick the one you can stick to.',
       body: function (p) { return cards('dietStyle', [['balanced', 'Balanced', 'A bit of everything', A.icon('plate', 34)], ['lowcarb', 'Lower carb', 'More protein and fat, less bread and rice', A.icon('meat', 34)], ['lowfat', 'Lower fat', 'More carbs, less oil and fatty food', A.icon('bread', 34)], ['fasting', 'Intermittent fasting 16:8', 'Eat only between 12:00 and 20:00', A.icon('clock', 34)]], p.dietStyle); },
       read: function (p) { var v = optVal('dietStyle'); if (v && v !== p.dietStyle) p.mealsPerDay = v === 'fasting' ? 2 : 4; p.dietStyle = v; return v ? [] : ['Choose one.']; } },
@@ -295,7 +296,7 @@
     return (single ? '' : '<div class="qprog"><i style="width:' + pct + '%"></i></div><div class="qcount">' + (step + 1) + ' / ' + Q.length + '</div>') +
       '<section class="qscreen"><div class="qicon">' + A.icon(q.icon, 30) + '</div><h1>' + esc(q.title) + '</h1>' + (q.sub ? '<p class="dim">' + esc(q.sub) + '</p>' : '') +
       '<form id="qform" novalidate>' + q.body(draft) + '<div id="ferr"></div></form></section>' +
-      '<div class="cta">' + (step > 0 || single ? '<button type="button" class="btn ghost" id="qback">' + (single ? 'Cancel' : 'Back') + '</button>' : '') +
+      '<div class="cta">' + (step > 0 || single || S.profile ? '<button type="button" class="btn ghost" id="qback">' + (single || (step === 0 && S.profile) ? 'Cancel' : 'Back') + '</button>' : '') +
       '<button type="button" class="btn grow" id="qnext">' + (single ? 'Save' : step === Q.length - 1 ? 'Forge my plan' : 'Next') + '</button></div>';
   }
 
@@ -373,12 +374,12 @@
   function weekStrip(x) {
     var mon = E.addDays(day, -E.weekdayOf(day)), t = today(), min = E.addDays(t, -60), out = '';
     for (var i = 0; i < 7; i++) {
-      var d = E.addDays(mon, i), fut = d > t, old = d < min, pr = fut || old ? null : dayProgress(d, x);
+      var d = E.addDays(mon, i), fut = d > t, old = d < min || d < S.profile.createdAt, pr = fut || old ? null : dayProgress(d, x);
       var cls = 'wsd' + (d === day ? ' sel' : '') + (d === t ? ' now' : '') + (fut ? ' fut' : '') + (pr && pr.clear ? ' clear' : '') + (pr && pr.missed ? ' miss' : '');
       out += '<button class="' + cls + '"' + (fut || old ? ' disabled' : ' data-day="' + d + '"') + '><small>' + E.DAY_NAMES[i].charAt(0) + '</small>' +
         '<span class="wring" style="--p:' + (pr ? pr.pct : 0) + '"><b>' + (+d.slice(8)) + '</b></span></button>';
     }
-    return '<div class="weekstrip"><button class="iconbtn" id="prevWeek" aria-label="Previous week">' + ICON.left + '</button><div class="wsdays">' + out + '</div>' +
+    return '<div class="weekstrip"><button class="iconbtn" id="prevWeek" aria-label="Previous week"' + (mon <= S.profile.createdAt || mon <= min ? ' disabled' : '') + '>' + ICON.left + '</button><div class="wsdays">' + out + '</div>' +
       '<button class="iconbtn" id="nextWeek" aria-label="Next week"' + (E.addDays(mon, 7) > t ? ' disabled' : '') + '>' + ICON.right + '</button></div>';
   }
   function sysMessage() {
@@ -609,9 +610,26 @@
   /* ---------- events ---------- */
   function go(v) {
     if (forgeTimer) { clearTimeout(forgeTimer); forgeTimer = null; }
-    if (v === 'setup') { step = 0; editOne = null; draft = S.profile ? JSON.parse(JSON.stringify(S.profile)) : newDraft(); }
+    if (v === 'setup') { editOne = null; if (S.profile) { step = 0; draft = JSON.parse(JSON.stringify(S.profile)); } else if (!draft) { step = 0; draft = loadDraft() || newDraft(); } }
     view = v; window.scrollTo(0, 0); render();
   }
+  var DKEY = 'ascend.draft';
+  function saveDraft() { if (S.profile || !draft) return; try { window.localStorage.setItem(DKEY, JSON.stringify({ step: step, draft: draft })); } catch (e) { /* ignore */ } }
+  function loadDraft() {
+    try {
+      var o = JSON.parse(window.localStorage.getItem(DKEY) || 'null'); if (!o || !o.draft || typeof o.draft !== 'object') return null;
+      var d = Object.assign(newDraft(), o.draft), n = newDraft();
+      Object.keys(n).forEach(function (k) { if (k === 'name') d.name = typeof d.name === 'string' ? d.name.slice(0, 24) : '';
+        else if (k === 'restDays') d.restDays = Array.isArray(d.restDays) ? d.restDays.filter(function (x) { return x >= 0 && x <= 6 && x % 1 === 0; }).slice(0, 6) : n.restDays;
+        else if (ENUMS[k] && ENUMS[k].indexOf(d[k]) === -1) d[k] = n[k];
+        else if (['age', 'heightCm', 'weightKg', 'goalLossKg', 'dailyMinutes', 'mealsPerDay'].indexOf(k) !== -1) d[k] = fnum(d[k]); });
+      Object.keys(d).forEach(function (k) { if (!(k in n) && BOOLS.indexOf(k) === -1 && k !== '_cardioSet') d[k] = undefined; });
+      BOOLS.forEach(function (k) { d[k] = d[k] === true; });
+      step = fnum(o.step) >= 0 && fnum(o.step) < Q.length ? fnum(o.step) % 1 === 0 ? fnum(o.step) : 0 : 0;
+      return d;
+    } catch (e) { return null; }
+  }
+  function clearDraft() { try { window.localStorage.removeItem(DKEY); } catch (e) { /* ignore */ } }
   function showErr(errs) { var f = $('#ferr'); if (f) f.innerHTML = errs.map(function (t) { return '<div class="alert danger">' + esc(t) + '</div>'; }).join(''); }
   function draftProfile(p, createdAt) {
     var c = Object.assign({}, p);
@@ -623,7 +641,8 @@
   // Save the answers as the profile. Returns the error list (empty on success).
   function commit(p) {
     var old = S.profile || {};
-    var c = draftProfile(p, old.createdAt || today());
+    var wasLocked = S.profile && !E.screen(S.profile).ok;
+    var c = draftProfile(p, old.createdAt && !wasLocked ? old.createdAt : today());
     if (!(old.tdeeOverride && Math.abs((old.weightKg || 0) - c.weightKg) < 0.05)) c.tdeeOverride = undefined;
     var clean = cleanProfile(c);
     if (!clean) { var v = validateProfile(c); return v.length ? v : ['Please check your answers.']; }
@@ -675,13 +694,21 @@
     if (qn) qn.onclick = function () {
       var errs = Q[step].read(draft);
       if (errs.length) { showErr(errs); return; }
+      if (Q[step].id === 'cardio') draft._cardioSet = true;
       if (editOne) {
-        var ce = commit(draft); if (ce.length) { showErr(ce); return; }
+        var ce = commit(draft);
+        if (ce.length) {
+          if (editOne !== 'goal' && !E.goalCheck(draft).ok && (editOne === 'weight' || editOne === 'height')) {
+            editOne = 'goal'; step = qIndex('goal'); render(); showErr(['With that change your goal is no longer safe. Pick a smaller goal (up to ' + wOut(E.goalCheck(draft).maxLossKg) + ').']); return;
+          }
+          showErr(ce); return;
+        }
         editOne = null; draft = null; view = 'settings'; window.scrollTo(0, 0); render(); toast('[ SYSTEM ] Plan updated.', 'lvl'); return;
       }
-      if (step < Q.length - 1) { step++; window.scrollTo(0, 0); render(); return; }
+      if (step < Q.length - 1) { step++; saveDraft(); window.scrollTo(0, 0); render(); return; }
       if (S.profile) {   // full re-run of the questions (from the safety screen)
         var cr = commit(draft); if (cr.length) { showErr(cr); return; }
+        if (E.screen(S.profile).ok) { draft = JSON.parse(JSON.stringify(S.profile)); draft._cardioSet = true; go('forge'); return; }
         draft = null; day = today(); view = 'today'; render(); return;
       }
       var pv = draftProfile(draft, today()), cl = cleanProfile(pv);
@@ -692,7 +719,8 @@
     var qb = $('#qback');
     if (qb) qb.onclick = function () {
       if (editOne) { editOne = null; draft = null; view = 'settings'; render(); return; }
-      Q[step].read(draft); step--; window.scrollTo(0, 0); render();
+      if (step === 0 && S.profile) { draft = null; view = 'today'; render(); return; }
+      Q[step].read(draft); step--; saveDraft(); window.scrollTo(0, 0); render();
     };
     var tr = $('#toRules'); if (tr) tr.onclick = function () { go('rules'); };
     var to = $('#toOath'); if (to) to.onclick = function () { go('oath'); };
@@ -700,11 +728,11 @@
     if (oy) oy.onclick = function () {
       var ce = commit(draft);
       if (ce.length) { step = 0; view = 'setup'; render(); showErr(ce); return; }
-      draft = null; day = today(); go('today'); toast('[ SYSTEM ] Your first quest has arrived.', 'lvl');
+      draft = null; clearDraft(); day = today(); go('today'); toast('[ SYSTEM ] Your first quest has arrived.', 'lvl');
     };
-    var on = $('#oathNo'); if (on) on.onclick = function () { draft = null; go('welcome'); };
+    var on = $('#oathNo'); if (on) on.onclick = function () { view = 'welcome'; window.scrollTo(0, 0); render(); };
     $$('[data-day]').forEach(function (b) { b.onclick = function () { day = b.dataset.day; render(); }; });
-    var pw = $('#prevWeek'); if (pw) pw.onclick = function () { var d2 = E.addDays(day, -7), mn = E.addDays(today(), -60); day = d2 < mn ? mn : d2; render(); };
+    var pw = $('#prevWeek'); if (pw) pw.onclick = function () { var d2 = E.addDays(day, -7), mn = E.addDays(today(), -60); if (S.profile.createdAt > mn) mn = S.profile.createdAt; day = d2 < mn ? mn : d2; render(); };
     var nw = $('#nextWeek'); if (nw) nw.onclick = function () { var d2 = E.addDays(day, 7); day = d2 > today() ? today() : d2; render(); };
     $$('[data-calday]').forEach(function (b) { b.onclick = function () { day = b.dataset.calday; go('today'); }; });
     var mh = $('#msgHide'); if (mh) mh.onclick = function () { S.settings.msgHidden = today(); save(); render(); };

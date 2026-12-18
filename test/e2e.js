@@ -101,7 +101,10 @@ const shots = path.resolve(__dirname, '../shots'); fs.mkdirSync(shots, { recursi
   assert.ok((await page.textContent('.arows')).includes('2 meals'));
   await page.tap('[data-edit="safety"]'); await page.check('#q_ed'); await page.tap('#qnext'); assert.ok((await page.textContent('#app')).includes('Access restricted'));
   await page.tap('#editProfile'); for (let i = 0; i < 17; i++) await page.tap('#qnext'); await page.uncheck('#q_ed'); await page.tap('#qnext');
+  await page.waitForSelector('#toRules', { timeout: 8000 }); await page.tap('#toRules'); await page.tap('#toOath'); await page.tap('#oathYes');
   await page.waitForSelector('.questhead');
+  { const st = await page.evaluate(() => JSON.parse(localStorage.getItem('ascend.v2')).profile.createdAt); const t = new Date(); const f = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); assert.strictEqual(st, f, 'lock restart resets day count'); }
+  assert.ok(await page.$('#prevWeek[disabled]'), 'no days before the account');
   await page.tap('[data-go=settings]');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.tap('#exp')]);
   const backup = fs.readFileSync(await dl.path(), 'utf8'); assert.ok(JSON.parse(backup).profile);
@@ -113,6 +116,8 @@ const shots = path.resolve(__dirname, '../shots'); fs.mkdirSync(shots, { recursi
   for (const v of ['status', 'plan', 'settings', 'today']) { await page.tap(`[data-go=${v}]`); await clean('hostile-' + v); }
   assert.strictEqual(await page.$$eval('img[src="x"]', x => x.length), 0);
   await page.tap('[data-go=settings]'); await page.tap('#reset'); await page.tap('#reset'); assert.ok((await page.textContent('#app')).includes('You have been chosen'));
+  await page.tap('[data-go=setup]'); await page.fill('#q_name', 'Keep'); await page.tap('#qnext'); await page.reload();
+  await page.tap('[data-go=setup]'); assert.ok(await page.$('[data-opt=path]'), 'resumes at saved question'); await page.tap('#qback'); assert.strictEqual(await page.inputValue('#q_name'), 'Keep');
   await page.evaluate(() => localStorage.setItem('ascend.v2', '{bad')); await page.reload(); assert.ok((await page.textContent('#app')).includes('You have been chosen'));
   assert.deepStrictEqual(errors, []);
   console.log('E2E v3 OK'); await browser.close();
