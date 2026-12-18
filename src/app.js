@@ -587,7 +587,7 @@
   if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
     navigator.serviceWorker.addEventListener('controllerchange', function () { toast('Updated \u00b7 reloading'); setTimeout(function () { location.reload(); }, 800); });
   }
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(function (e) { if (window.console) console.warn('Offline mode unavailable', e); });
   }
 })();
