@@ -171,6 +171,7 @@ input[type=checkbox] { width: 24px; min-height: 24px; height: 24px; margin: 0 10
 .wday summary span:nth-child(2) { flex: 1; font-size: 14px; }
 .wday.rest { opacity: .75; }
 .wday > p { padding: 0 12px 10px; margin: 0; }
+.muscles { margin: 0 0 8px; font-size: 13px; color: #c4b5fd; }
 .badge { font: 10px var(--mono); padding: 2px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--glow); text-transform: uppercase; }
 .badge.strength { color: #c4b5fd; border-color: #8b5cf6; } .badge.cardio { color: #6ee7b7; border-color: #34d399; } .badge.rest { color: var(--dim); }
 .thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 0 12px 12px; }

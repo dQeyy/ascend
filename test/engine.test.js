@@ -50,7 +50,43 @@ t('rest days respected', () => {
   assert.deepStrictEqual(tr.week.filter(x => x.type === 'rest').map(x => x.idx), [2, 6]);
   assert.strictEqual(E.activityLevel({ ...base, restDays: [2, 6] }), 'light');
   const s = tr.week.filter(x => x.type === 'strength').map(x => x.idx); assert.strictEqual(s.length, 3);
-  for (let i = 1; i < s.length; i++) assert.ok(s[i] - s[i - 1] >= 2, JSON.stringify(s));
+  assert.ok(E.smallestGap(tr.week.filter(x => x.focus).map(x => ({ day: x.idx, kind: x.focus }))) >= 2, JSON.stringify(s));
+});
+const titles = p => E.training({ ...base, ...p }).week.map(d => d.type === 'rest' ? '-' : d.title);
+t('push/pull week: Monday push, Tuesday pull', () => {
+  assert.deepStrictEqual(titles({ restDays: [5, 6] }), ['Push day', 'Pull day', 'Cardio', 'Full body day', 'Cardio', '-', '-']);
+  assert.deepStrictEqual(titles({ restDays: [5, 6], experience: 'trained' }), ['Push day', 'Pull day', 'Leg day', 'Upper body day', 'Cardio', '-', '-']);
+  assert.deepStrictEqual(titles({ restDays: [3, 4, 5, 6] }), ['Push day', 'Pull day', 'Leg day', '-', '-', '-', '-']);   // back-to-back fallback
+});
+t('split: any rest days, 48 h between the same muscles, twice a week', () => {
+  for (let m = 0; m < 127; m++) for (const experience of ['beginner', 'trained']) for (const equipment of ['none', 'dumbbells', 'gym']) {
+    const restDays = [0, 1, 2, 3, 4, 5, 6].filter(d => m >> d & 1), tag = JSON.stringify(restDays) + experience + equipment;
+    const tr = E.training({ ...base, restDays, experience, equipment, dailyMinutes: 60 });
+    const st = tr.week.filter(d => d.focus);
+    assert.strictEqual(st.length, Math.min(7 - restDays.length, experience === 'trained' ? 4 : 3), tag);
+    assert.ok(E.smallestGap(st.map(d => ({ day: d.idx, kind: d.focus }))) >= 2, tag);
+    const hits = {}; st.forEach(d => new Set(d.exercises.filter(x => x.kind === 'lift').map(x => /push|pull/.test(x.group) ? x.group : 'legs')).forEach(g => { hits[g] = (hits[g] || 0) + 1; }));
+    if (tr.twicePerWeek) ['push', 'pull', 'legs'].forEach(g => assert.ok(hits[g] >= 2, tag + g));
+    else assert.ok(st.length === 1 || tr.notes.some(n => /back to back/.test(n)), tag);
+  }
+});
+t('push day only pushes, pull day only pulls (plus one squat and core)', () => {
+  for (const equipment of ['none', 'dumbbells', 'gym']) for (const dailyMinutes of [15, 30, 60, 120]) {
+    const wk = E.training({ ...base, equipment, dailyMinutes, restDays: [5, 6] }).week;
+    const g = i => wk[i].exercises.filter(x => x.kind === 'lift').map(x => x.group);
+    assert.ok(g(0).every(x => x === 'push' || x === 'squat')); assert.ok(g(0).filter(x => x === 'push').length >= 2);
+    assert.ok(g(1).every(x => x === 'pull')); assert.ok(g(1).length >= 2);
+  }
+});
+t('new schedule keeps old history', () => {
+  const pl = E.buildPlan({ ...base, restDays: [5, 6] });
+  const keys = ['squat', 'push', 'hinge', 'pull', 'lunge', 'finisher'], done = {}; keys.forEach(k => done[k] = true);
+  const old = { date: '2026-12-14', keys, done, meals: {} }, dp = pl.training.week[0];
+  assert.strictEqual(E.stats({ '2026-12-14': old }, pl, '2026-12-14', '2026-12-14').xp, 5 * 5 + 10);   // finished today, then updated
+  const st = E.stats({ '2026-12-14': old }, pl, '2026-12-15', '2026-12-14'); assert.strictEqual(st.xp, 35); assert.strictEqual(st.misses, 0);
+  assert.strictEqual(E.dayPlanFor(dp, { keys, done: { squat: true } }, false), dp);                      // unfinished today -> new list
+  assert.ok(E.dayPlanFor(dp, { keys, done: { squat: true } }, true).logged);
+  assert.strictEqual(E.dayPlanFor(dp, { keys: [], done: {}, restOk: true }, true).type, 'rest');
 });
 t('penalty', () => {
   const pl = E.buildPlan({ ...base, restDays: [6] }); const wk = pl.training.week;

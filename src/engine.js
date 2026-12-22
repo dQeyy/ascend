@@ -1,5 +1,5 @@
 /* ASCEND engine: all plan math. Every constant cites a section of
- * research/fast-weight-loss-research.md. Items marked GUESS are design
+ * research/fast-weight-loss-research.md ("§n") or research/push-pull-workout-research.md ("T§n"). Items marked GUESS are design
  * choices not in the research doc. Pure functions, no DOM. */
 (function (root) {
   'use strict';
@@ -170,8 +170,21 @@
     });
   }
 
-  /* ---------- training, §6 ---------- */
+  /* ---------- training ----------
+   * "T§n" cites research/push-pull-workout-research.md (the training companion);
+   * plain "§n" cites fast-weight-loss-research.md. */
+  var T = {
+    MIN_GAP_DAYS: 2,                                                     // T§4: >= 48 h before the same muscles again
+    MAX_STRENGTH_DAYS: { beginner: 3, trained: 4 },                      // T§3
+    REST_SEC: 90,                                                        // T§5
+    SETS: { beginner: 3, trained: 4 },                                   // T§5
+    REPS: { beginner: '8\u201312', trained: '6\u201312' },               // T§5
+    MIN_PER_EXERCISE: { beginner: 8, trained: 10 },                      // T§6 (GUESS: sets + 90 s rests + setup)
+    LIFT_SHARE: 0.65, LIFT_CAP_MIN: 50, WARMUP_MIN: 5                    // T§6 (GUESS)
+  };
+
   // [label, free-exercise-db id]. Photos + steps come from window.EXDB (public domain).
+  // Best first: the first movement of a group is the main lift (T§2).
   var EX = {
     none: {
       squat: [['Bodyweight squat', 'Bodyweight_Squat'], ['Split squat', 'Split_Squats']],
@@ -184,21 +197,50 @@
     dumbbells: {
       squat: [['Goblet squat', 'Goblet_Squat'], ['Dumbbell squat', 'Dumbbell_Squat']],
       hinge: [['Dumbbell Romanian deadlift', 'Stiff-Legged_Dumbbell_Deadlift'], ['Single-leg glute bridge', 'Single_Leg_Glute_Bridge']],
-      push: [['Dumbbell floor press', 'Dumbbell_Floor_Press'], ['Dumbbell shoulder press', 'Dumbbell_Shoulder_Press']],
-      pull: [['One-arm dumbbell row', 'One-Arm_Dumbbell_Row'], ['Incline dumbbell row', 'Dumbbell_Incline_Row']],
+      push: [['Dumbbell floor press', 'Dumbbell_Floor_Press'], ['Dumbbell shoulder press', 'Dumbbell_Shoulder_Press'], ['Push-up (on knees if needed)', 'Pushups']],
+      pull: [['One-arm dumbbell row', 'One-Arm_Dumbbell_Row'], ['Incline dumbbell row', 'Dumbbell_Incline_Row'], ['Inverted row under a sturdy table', 'Inverted_Row']],
       lunge: [['Dumbbell split squat', 'Split_Squat_with_Dumbbells'], ['Dumbbell reverse lunge', 'Dumbbell_Rear_Lunge']],
       core: [['Plank', 'Plank'], ['Farmer\u2019s carry', 'Farmers_Walk']]
     },
     gym: {
       squat: [['Barbell squat', 'Barbell_Squat'], ['Leg press', 'Leg_Press']],
       hinge: [['Romanian deadlift', 'Romanian_Deadlift'], ['Hip thrust', 'Barbell_Hip_Thrust']],
-      push: [['Bench press', 'Barbell_Bench_Press_-_Medium_Grip'], ['Overhead press', 'Standing_Military_Press']],
-      pull: [['Lat pulldown', 'Wide-Grip_Lat_Pulldown'], ['Seated cable row', 'Seated_Cable_Rows']],
+      push: [['Bench press', 'Barbell_Bench_Press_-_Medium_Grip'], ['Overhead press', 'Standing_Military_Press'], ['Dumbbell floor press', 'Dumbbell_Floor_Press']],
+      pull: [['Lat pulldown', 'Wide-Grip_Lat_Pulldown'], ['Seated cable row', 'Seated_Cable_Rows'], ['One-arm dumbbell row', 'One-Arm_Dumbbell_Row']],
       lunge: [['Walking lunge', 'Barbell_Walking_Lunge'], ['Dumbbell split squat', 'Split_Squat_with_Dumbbells']],
       core: [['Cable crunch', 'Cable_Crunch'], ['Hanging leg raise', 'Hanging_Leg_Raise']]
     }
   };
-  var PATTERN_ORDER = ['squat', 'push', 'hinge', 'pull', 'lunge', 'core'];
+  var BODYWEIGHT = { Pushups: 1, 'Incline_Push-Up': 1, Inverted_Row: 1, Inverted_Row_with_Straps: 1, Single_Leg_Glute_Bridge: 1, Plank: 1, Dead_Bug: 1, Hanging_Leg_Raise: 1 };
+  var CORE_BY_REPS = { Cable_Crunch: 1, Hanging_Leg_Raise: 1, Dead_Bug: 1 };   // counted in reps, not held for time
+
+  /* Day templates, T§3. `slots` are in priority order: a short session keeps the first ones.
+   * [movement group, index into that group's list]. `hits` = muscle groups that need recovery. */
+  var DAYS = {
+    push:  { title: 'Push day', muscles: 'Chest, shoulders, triceps, plus one squat', hits: ['push', 'legs'],
+             slots: [['push', 0], ['push', 1], ['squat', 0], ['core', 0], ['push', 2]] },
+    pull:  { title: 'Pull day', muscles: 'Back, biceps, grip and core', hits: ['pull'],
+             slots: [['pull', 0], ['pull', 1], ['core', 1], ['pull', 2], ['core', 0]] },
+    legs:  { title: 'Leg day', muscles: 'Glutes, hamstrings, quads', hits: ['legs'],
+             slots: [['hinge', 0], ['squat', 1], ['lunge', 0], ['core', 0], ['hinge', 1]] },
+    upper: { title: 'Upper body day', muscles: 'Chest, back, shoulders, arms', hits: ['push', 'pull'],
+             slots: [['push', 0], ['pull', 0], ['push', 1], ['pull', 1], ['core', 1]] },
+    lower: { title: 'Lower body day', muscles: 'Quads, glutes, hamstrings, core', hits: ['legs'],
+             slots: [['squat', 0], ['hinge', 0], ['lunge', 0], ['core', 0], ['hinge', 1]] },
+    full:  { title: 'Full body day', muscles: 'Legs, chest and back', hits: ['push', 'pull', 'legs'],
+             slots: [['hinge', 0], ['push', 0], ['pull', 1], ['lunge', 0], ['core', 0]] },
+    fulla: { title: 'Full body A', muscles: 'Legs, chest and back', hits: ['push', 'pull', 'legs'],
+             slots: [['squat', 0], ['push', 0], ['pull', 0], ['hinge', 0], ['core', 0]] },
+    fullb: { title: 'Full body B', muscles: 'Legs, shoulders and back', hits: ['push', 'pull', 'legs'],
+             slots: [['hinge', 1], ['push', 1], ['pull', 1], ['lunge', 1], ['core', 1]] }
+  };
+  // Splits by number of strength days. The first that fits the user's rest days with 48 h gaps wins.
+  var SPLITS = {
+    1: [['fulla']],
+    2: [['fulla', 'fullb'], ['upper', 'lower']],
+    3: [['push', 'pull', 'full'], ['push', 'pull', 'legs']],
+    4: [['push', 'pull', 'legs', 'upper']]
+  };
   var CARDIO_TYPES = {
     walk: ['Brisk walk', 'Trail_Running_Walking'], incline: ['Incline treadmill walk', 'Walking_Treadmill'],
     run: ['Easy jog', 'Jogging_Treadmill'], bike: ['Cycling', 'Bicycling'], spin: ['Stationary bike', 'Bicycling_Stationary'],
@@ -221,20 +263,33 @@
   }
   function trainingDayCount(p) { return activeDays(p).length; }
 
-  // Pick strength days among active days, keeping them as far apart as possible (GUESS).
-  function pickStrengthDays(active, count) {
-    if (count >= active.length) return active.slice();
-    var best = null, bestScore = -1;
+  // Smallest gap in days (the week repeats) between two sessions that train the same muscle group.
+  function smallestGap(plan) {
+    var min = 7;
+    plan.forEach(function (a) {
+      plan.forEach(function (b) {
+        if (a === b || !DAYS[a.kind].hits.some(function (h) { return DAYS[b.kind].hits.indexOf(h) !== -1; })) return;
+        min = Math.min(min, (b.day - a.day + 7) % 7);
+      });
+    });
+    return min;
+  }
+
+  /* Put the split on the user's training days: earliest days first (Mon push, Tue pull),
+   * but never the same muscles within 48 h (T§4). Rotating the order (pull first, ...) rescues
+   * weeks such as Mon/Wed/Fri/Sun. */
+  function scheduleStrength(active, count) {
+    var combos = [];
     (function rec(start, chosen) {
-      if (chosen.length === count) {
-        var gaps = chosen.map(function (d, i) { var n = chosen[(i + 1) % chosen.length]; return ((n - d + 7) % 7) || 7; });
-        var score = Math.min.apply(null, gaps) * 10 - chosen[0];
-        if (score > bestScore) { bestScore = score; best = chosen.slice(); }
-        return;
-      }
+      if (chosen.length === count) { combos.push(chosen.slice()); return; }
       for (var i = start; i < active.length; i++) { chosen.push(active[i]); rec(i + 1, chosen); chosen.pop(); }
     })(0, []);
-    return best;
+    var options = SPLITS[count];
+    for (var o = 0; o < options.length; o++) for (var r = 0; r < count; r++) for (var c = 0; c < combos.length; c++) {
+      var plan = combos[c].map(function (d, i) { return { day: d, kind: options[o][(i + r) % count] }; });
+      if (smallestGap(plan) >= T.MIN_GAP_DAYS) return { plan: plan, fallback: o > 0 };
+    }
+    return null;   // not reachable: the last option of every split fits any week (tested)
   }
 
   function cardioPick(p, eq) {
@@ -242,42 +297,50 @@
     return eq === 'gym' ? CARDIO_TYPES.incline : CARDIO_TYPES.walk;
   }
 
+  // Exercises for one strength day that fit in `mins`, plus the minutes they take. T§5, T§6
+  function liftBlock(kind, eq, trained, mins) {
+    var level = trained ? 'trained' : 'beginner', circuit = mins < 20;
+    var slots = DAYS[kind].slots.filter(function (s) { return EX[eq][s[0]][s[1]]; });
+    var perEx = T.MIN_PER_EXERCISE[level];
+    var budget = Math.min(mins * T.LIFT_SHARE, T.LIFT_CAP_MIN);
+    var n = circuit ? 3 : clamp(Math.floor((budget - T.WARMUP_MIN) / perEx), 3, slots.length);
+    var sets = circuit ? (mins < 15 ? 2 : 3) : mins < 30 ? 2 : mins < 35 ? 3 : T.SETS[level];
+    var exs = slots.slice(0, n).map(function (s) {
+      var pick = EX[eq][s[0]][s[1]], isCore = s[0] === 'core', reps;
+      if (!isCore) reps = circuit ? '10\u201312' : T.REPS[level];
+      else if (CORE_BY_REPS[pick[1]]) reps = '10\u201315 reps';
+      else reps = circuit ? '30 s' : trained ? '30\u201360 s' : '20\u201340 s';
+      return { key: s[0] + ['', 'b', 'c'][s[1]], id: pick[1], name: pick[0], kind: isCore ? 'core' : 'lift', group: s[0],
+        sets: sets, reps: reps, weighted: eq !== 'none' && !BODYWEIGHT[pick[1]] };
+    });
+    return { exercises: exs, minutes: Math.min(mins, T.WARMUP_MIN + n * perEx), circuit: circuit };
+  }
+
   function training(p, maintenance) {
     var active = activeDays(p);
-    var days = active.length;
     var mins = clamp(Math.round(p.dailyMinutes), 10, 180);
     var eq = EX[p.equipment] ? p.equipment : 'none';
     var trained = p.experience === 'trained';
-    var strengthCount = days <= 2 ? days : (days <= 4 ? 2 : 3);       // §6: >= 2 / week
-    var sDays = pickStrengthDays(active, strengthCount);
+    var strengthCount = Math.min(active.length, T.MAX_STRENGTH_DAYS[trained ? 'trained' : 'beginner']);   // §6: >= 2 / week
+    var sched = scheduleStrength(active, strengthCount), kindOn = {};
+    sched.plan.forEach(function (s) { kindOn[s.day] = s.kind; });
     var cardio = cardioPick(p, eq);
-    var week = [], cardioTotal = 0, strengthTotal = 0, liftNo = 0, cardioNo = 0;
+    var week = [], cardioTotal = 0, cardioNo = 0, weeklySets = { push: 0, pull: 0, legs: 0 };
     for (var d = 0; d < 7; d++) {
       if (active.indexOf(d) === -1) {
         week.push({ day: DAY_NAMES[d], idx: d, type: 'rest', title: 'Recovery day', exercises: [],
           note: 'Rest, or an easy 20\u201330 min walk if you feel good. Sleep 7+ h (\u00a77).', cardioMin: 0, minutes: 0 });
         continue;
       }
-      if (sDays.indexOf(d) !== -1) {
-        var variant = liftNo % 2; liftNo++;
-        var liftMin = Math.min(mins, 50);
-        var short = liftMin < 20;
-        var nEx = short ? 3 : clamp(Math.floor((liftMin - 5) / 8), 3, 6);
-        var exs = [];
-        for (var k = 0; k < nEx; k++) {
-          var pat = PATTERN_ORDER[k], pick = EX[eq][pat][variant];
-          var isCore = pat === 'core';
-          var sets = short ? (liftMin < 15 ? 2 : 3) : (trained ? 4 : 3);
-          var reps = short ? (isCore ? '30 s' : '10\u201312') : isCore ? (trained ? '30\u201360 s' : '20\u201340 s') : (trained ? '6\u201312' : '8\u201312');
-          exs.push({ key: pat, id: pick[1], name: pick[0], kind: isCore ? 'core' : 'lift', sets: sets, reps: reps,
-            weighted: eq !== 'none' && (!isCore || pick[1] === 'Farmers_Walk') && pick[1] !== 'Single_Leg_Glute_Bridge' });
-        }
-        var finisher = mins - liftMin;
-        var cm = finisher >= 10 ? finisher : 0;
+      if (kindOn[d]) {
+        var def = DAYS[kindOn[d]], block = liftBlock(kindOn[d], eq, trained, mins), exs = block.exercises;
+        exs.forEach(function (x) { if (x.kind === 'lift') weeklySets[x.group === 'push' || x.group === 'pull' ? x.group : 'legs'] += x.sets; });
+        var cm = mins - block.minutes >= 10 ? mins - block.minutes : 0;
+        // Cardio goes after the lifts: strength first keeps strength gains (T§6).
         if (cm) exs.push({ key: 'finisher', id: cardio[1], name: cardio[0] + ' finisher', kind: 'cardio', minutes: cm, intensity: 'moderate' });
-        cardioTotal += cm; strengthTotal++;
-        week.push({ day: DAY_NAMES[d], idx: d, type: 'strength', title: 'Strength ' + (variant ? 'B' : 'A'),
-          note: short ? 'Circuit: do one set of each, then repeat. Little rest.' : 'Warm up 5 min first. Stop each set with 1\u20133 reps left in the tank.',
+        cardioTotal += cm;
+        week.push({ day: DAY_NAMES[d], idx: d, type: 'strength', focus: kindOn[d], title: def.title, muscles: def.muscles,
+          note: block.circuit ? 'Circuit: do one set of each, then repeat. Little rest.' : 'Warm up 5 min. Rest about ' + T.REST_SEC + ' s between sets. Stop each set with 1\u20133 reps left in the tank.',
           exercises: exs, cardioMin: cm, minutes: mins });
       } else {
         var intervals = trained && cardioNo % 2 === 1 && mins >= 20;
@@ -294,8 +357,10 @@
     if (cardioTotal < C.CARDIO_MIN_WEEK.min) notes.push('Your schedule gives ' + cardioTotal + ' min of cardio a week. Below 150 min the effect on weight is small (\u00a76). Add walks on rest days to reach ' + target + ' min.');
     else if (cardioTotal < target) notes.push('Your schedule gives ' + cardioTotal + ' min of cardio a week. Walks on rest days get you to the ' + target + ' min target (\u00a76).');
     else notes.push('Your schedule gives ' + cardioTotal + ' min of cardio a week, which meets the ' + target + ' min target (\u00a76).');
-    if (strengthTotal < C.STRENGTH_SESSIONS_MIN) notes.push('Only ' + strengthTotal + ' strength session a week. Two or more help keep muscle while you lose fat (\u00a76).');
-    return { week: week, cardioMinWeek: cardioTotal, strengthPerWeek: strengthTotal, cardioTargetWeek: target, notes: notes };
+    if (strengthCount < C.STRENGTH_SESSIONS_MIN) notes.push('Only ' + strengthCount + ' strength session a week. Two or more help keep muscle while you lose fat (\u00a76).');
+    else if (sched.fallback) notes.push('Your training days are back to back, so some muscles are trained only once a week. Put a rest day between them to train everything twice (T\u00a74).');
+    return { week: week, cardioMinWeek: cardioTotal, strengthPerWeek: strengthCount, cardioTargetWeek: target, weeklySets: weeklySets,
+             twicePerWeek: strengthCount >= 2 && !sched.fallback, notes: notes };
   }
 
   /* ---------- meal plan, §5 ---------- */
@@ -511,6 +576,25 @@
     return dayPlan.exercises.every(function (x) { return done[x.key]; });
   }
 
+  var KEY_NAMES = { push: 'Push', pull: 'Pull', squat: 'Squat', hinge: 'Hip hinge', lunge: 'Lunge', core: 'Core', finisher: 'Cardio finisher', cardio: 'Cardio' };
+  /* The plan a day is judged against. A past day, or a workout already finished today, keeps the
+   * exercise list it was logged with, so a new schedule never changes old XP or finished quests. */
+  function dayPlanFor(dayPlan, e, isPast) {
+    if (!e || !Array.isArray(e.keys)) return dayPlan;
+    if (e.keys.join() === dayPlan.exercises.map(function (x) { return x.key; }).join()) return dayPlan;
+    var done = e.done || {};
+    var finished = e.keys.length ? e.keys.every(function (k) { return done[k]; }) : !!e.restOk;
+    if (!isPast && !finished) return dayPlan;
+    if (!e.keys.length) return { day: dayPlan.day, idx: dayPlan.idx, type: 'rest', title: 'Recovery day', exercises: [], note: 'This was a rest day.', cardioMin: 0, minutes: 0, logged: true };
+    var onlyCardio = e.keys.length === 1 && e.keys[0] === 'cardio';
+    return { day: dayPlan.day, idx: dayPlan.idx, type: onlyCardio ? 'cardio' : 'strength', title: onlyCardio ? 'Cardio' : 'Strength', note: 'Logged with an earlier version of your plan.', logged: true, cardioMin: 0, minutes: 0,
+      exercises: e.keys.map(function (k) {
+        var m = /^(push|pull|squat|hinge|lunge|core)([bc])?$/.exec(k);
+        return { key: k, id: null, name: (m ? KEY_NAMES[m[1]] + (m[2] ? { b: ' 2', c: ' 3' }[m[2]] : '') : KEY_NAMES[k]) || 'Exercise',
+          kind: k === 'cardio' || k === 'finisher' ? 'cardio' : m && m[1] === 'core' ? 'core' : 'lift' };
+      }) };
+  }
+
   // The training day before `date` (within 7 days), or null.
   function prevTrainingDay(date, week) {
     for (var i = 1; i <= 7; i++) { var d = addDays(date, -i); if (week[weekdayOf(d)].type !== 'rest') return d; }
@@ -579,7 +663,7 @@
     Object.keys(entriesMap).forEach(function (k) { if (k <= today && (!setupDay || k >= setupDay)) dates[k] = 1; });
     if (startDate) for (var d = startDate; d < today; d = addDays(d, 1)) dates[d] = 1;
     Object.keys(dates).sort().forEach(function (date) {
-      var e = entriesMap[date], dp = week[weekdayOf(date)];
+      var e = entriesMap[date], dp = dayPlanFor(week[weekdayOf(date)], e, date < today);
       var meals = plan.meals.days[weekdayOf(date)].meals;
       if (e) {
         xp += xpForEntry(e, dp, meals, !!penaltyFor(date, week, entriesMap, startDate));
@@ -620,7 +704,7 @@
   var api = { C: C, bmi: bmi, bmiClass: bmiClass, ree: ree, activityLevel: activityLevel, screen: screen, goalCheck: goalCheck,
     nutrition: nutrition, projection: projection, milestones: milestones, training: training, mealPlan: mealPlan,
     trend: trend, analyze: analyze, questStatus: questStatus, xpForEntry: xpForEntry, levelFromXp: levelFromXp,
-    stats: stats, streak: streak, buildPlan: buildPlan, workoutDone: workoutDone, penaltyFor: penaltyFor, weekdayOf: weekdayOf,
-    activeDays: activeDays, CARDIO_TYPES: CARDIO_TYPES, PENALTY: PENALTY, DAY_NAMES: DAY_NAMES, addDays: addDays, round: round, FOODS: FOODS };
+    stats: stats, streak: streak, buildPlan: buildPlan, workoutDone: workoutDone, dayPlanFor: dayPlanFor, penaltyFor: penaltyFor, weekdayOf: weekdayOf,
+    activeDays: activeDays, T: T, EX: EX, DAYS: DAYS, smallestGap: smallestGap, CARDIO_TYPES: CARDIO_TYPES, PENALTY: PENALTY, DAY_NAMES: DAY_NAMES, addDays: addDays, round: round, FOODS: FOODS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(this);
