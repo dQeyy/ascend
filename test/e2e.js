@@ -88,6 +88,7 @@ const shots = path.resolve(__dirname, '../shots'); fs.mkdirSync(shots, { recursi
   assert.ok((await page.textContent('#app')).includes('missed workout'));
   await page.screenshot({ path: shots + '/v3-07-status.png', fullPage: true });
   await page.tap('[data-go=plan]'); await page.waitForTimeout(300); await clean('plan-training'); await noOverflow('plan');
+  { const w = await page.$$eval('.wday summary', x => x.map(e => e.textContent)); assert.ok(/Push day/.test(w[0]) && /Pull day/.test(w[1]), w.join()); }
   await page.screenshot({ path: shots + '/v3-08-plan.png', fullPage: true });
   await page.tap('[data-seg=planTab] [data-val=meals]'); await clean('plan-meals'); await page.tap('[data-mday="4"]');
   await page.tap('[data-seg=planTab] [data-val=numbers]'); await clean('plan-numbers');

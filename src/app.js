@@ -112,6 +112,9 @@
     var es = Object.keys(S.entries).sort().map(function (k) { return S.entries[k]; });
     var a = E.analyze(S.profile, es, today());
     var plan = E.buildPlan(S.profile, a.currentKg, { maintenance: !!S.maintenance });
+    // A new schedule replaces today's list, unless today's workout is already finished.
+    var te = S.entries[today()], tp = plan.training.week[E.weekdayOf(today())];
+    if (te && te.keys && E.dayPlanFor(tp, te, false) === tp) te.keys = tp.exercises.map(function (x) { return x.key; });
     var st = E.stats(S.entries, plan, today(), firstDay());
     return { es: es, a: a, plan: plan, st: st };
   }
@@ -240,13 +243,13 @@
     { id: 'pace', icon: 'bolt', title: 'Choose your pace', sub: 'Both stay inside the safe range (\u00a74).',
       body: function (p) { return cards('pace', [['steady', 'Steady', '500 kcal a day below your burn. About 0.45 kg (1 lb) a week.', A.icon('shield', 34)], ['max', 'Fastest safe', 'Up to 1% of your weight or 0.9 kg (2 lb) a week, whichever is less.', A.icon('bolt', 34)]], p.pace); },
       read: function (p) { p.pace = optVal('pace'); return p.pace ? [] : ['Choose a pace.']; } },
-    { id: 'rest', icon: 'moon', title: 'Pick your rest days', sub: 'Tap the days you will NOT train.',
+    { id: 'rest', icon: 'moon', title: 'Pick your rest days', sub: 'Tap the days you will NOT train. The System puts push and pull days on the rest.',
       body: function (p) {
         return '<div class="weekpick">' + E.DAY_NAMES.map(function (d, i) { var r = p.restDays.indexOf(i) !== -1; return '<button type="button" data-rest="' + i + '" class="' + (r ? 'rest' : 'train') + '"><span>' + d + '</span>' + A.icon(r ? 'moon' : 'flame', 22) + '<small>' + (r ? 'Rest' : 'Train') + '</small></button>'; }).join('') + '</div>' +
           '<p class="center"><b>' + (7 - p.restDays.length) + '</b> training days a week</p>';
       },
       read: function (p) { return p.restDays.length <= 6 ? [] : ['Leave at least one training day.']; } },
-    { id: 'minutes', icon: 'clock', title: 'How much time can you train each day?', sub: 'Strength sessions use up to 50 minutes; the rest becomes cardio.',
+    { id: 'minutes', icon: 'clock', title: 'How much time can you train each day?', sub: 'Lifting takes about two thirds, up to 50 minutes; the rest becomes cardio.',
       body: function (p) {
         return '<div class="stepper big"><button type="button" data-min="-5">\u2212</button><input id="q_min" type="number" inputmode="numeric" value="' + esc(p.dailyMinutes || 45) + '"><span>min</span><button type="button" data-min="5">+</button></div>' +
           '<div class="chips center">' + [20, 30, 45, 60, 90].map(function (m) { return '<button type="button" data-minset="' + m + '" class="' + (p.dailyMinutes === m ? 'on' : '') + '">' + m + ' min</button>'; }).join('') + '</div>';
@@ -360,8 +363,8 @@
 
   // How much of a day's quest is done: {got, total, pct, rest}.
   function dayProgress(d, x) {
-    var pl = x.plan, dp = pl.training.week[E.weekdayOf(d)], meals = pl.meals.days[E.weekdayOf(d)].meals;
-    var e = S.entries[d] || cleanEntry({}, d), done = e.done || {};
+    var pl = x.plan, meals = pl.meals.days[E.weekdayOf(d)].meals;
+    var e = S.entries[d] || cleanEntry({}, d), done = e.done || {}, dp = E.dayPlanFor(pl.training.week[E.weekdayOf(d)], e, d < today());
     var pen = E.penaltyFor(d, pl.training.week, S.entries, firstDay());
     var q = E.questStatus(e, pl.nutrition, dp, meals);
     var total = dp.exercises.length + meals.length + 2 + (dp.type === 'rest' ? 1 : 0) + (pen ? 1 : 0);
@@ -402,7 +405,7 @@
     html += weekStrip(x) + sysMessage();
     html += '<div class="dayline"><span class="sys">' + (isToday ? 'Daily quest' : 'Quest log') + '</span> <b>' + esc(prettyDate(day)) + '</b>' + (isToday ? '' : ' <button class="btn small ghost" data-day="' + today() + '">Back to today</button>') + '</div>';
     html += '<section class="win questhead' + (allClear ? ' clear' : '') + '"><div class="ring" style="--p:' + pct + '"><b>' + pct + '%</b></div><div><div class="sys">' +
-      (allClear ? 'Quest complete' : 'Quest in progress') + '</div><div class="qtitle">' + esc(dp.type === 'rest' ? 'Recovery day' : dp.title + ' \u00b7 ' + dp.minutes + ' min') + '</div>' +
+      (allClear ? 'Quest complete' : 'Quest in progress') + '</div><div class="qtitle">' + esc(dp.type === 'rest' ? 'Recovery day' : dp.title + (dp.minutes ? ' \u00b7 ' + dp.minutes + ' min' : '')) + '</div>' +
       '<div class="dim small">' + got + ' of ' + total + ' done \u00b7 LV. ' + x.st.level + ' ' + x.st.rank + '-Rank</div></div></section>';
 
     if (pen) {
@@ -412,7 +415,7 @@
         '<p class="hint">Clear it to win back ' + pen.xp + ' XP. Penalties never stack, so one missed day can\u2019t pile up ' + guess('Game rule') + '</p></section>';
     }
 
-    html += '<section class="win"><h2>' + ICON.sword + ' ' + (dp.type === 'rest' ? 'Recovery' : 'Workout') + '</h2>';
+    html += '<section class="win"><h2>' + ICON.sword + ' ' + (dp.type === 'rest' ? 'Recovery' : esc(dp.type === 'strength' ? dp.title : 'Workout')) + '</h2>' + (dp.muscles ? '<p class="muscles">' + esc(dp.muscles) + '</p>' : '');
     if (dp.type === 'rest') {
       html += '<p class="dim">' + esc(dp.note) + '</p>' + tick('restOk', 'Rested or did an easy walk', e.restOk);
     } else {
@@ -436,7 +439,7 @@
 
   function card(ex, on, weight, cls) {
     var db = EXDB[ex.id], img = db ? '<div class="photo"><img src="' + db.img[0] + '" alt=""><img src="' + db.img[1] + '" alt="" class="f2"></div>' : '<div class="photo none"></div>';
-    var dose = ex.kind === 'cardio' ? ex.minutes + ' min' + (ex.intensity === 'intervals' ? ' \u00b7 intervals' : ' \u00b7 moderate pace') : ex.sets + ' sets \u00d7 ' + ex.reps + (ex.kind === 'core' ? '' : ' reps');
+    var dose = !ex.id ? '' : ex.kind === 'cardio' ? ex.minutes + ' min' + (ex.intensity === 'intervals' ? ' \u00b7 intervals' : ' \u00b7 moderate pace') : ex.sets + ' sets \u00d7 ' + ex.reps + (ex.kind === 'core' ? '' : ' reps');
     var wHtml = '';
     if (weight !== undefined) {
       var last = lastWeight(ex.id, day);
@@ -451,9 +454,9 @@
 
   function afterChange(d, before, plan) {
     var e = S.entries[d];
-    var dp = plan.training.week[E.weekdayOf(d)], meals = plan.meals.days[E.weekdayOf(d)].meals, n = plan.nutrition;
-    var cm = 0; dp.exercises.forEach(function (x) { if (x.kind === 'cardio' && e.done[x.key]) cm += x.minutes; });
-    if (e.penaltyDone) cm += E.PENALTY.minutes;
+    var dp = E.dayPlanFor(plan.training.week[E.weekdayOf(d)], e, d < today()), meals = plan.meals.days[E.weekdayOf(d)].meals, n = plan.nutrition;
+    var cm = dp.logged ? e.cardioMin || 0 : 0; if (!dp.logged) dp.exercises.forEach(function (x) { if (x.kind === 'cardio' && e.done[x.key]) cm += x.minutes; });
+    if (e.penaltyDone && !dp.logged) cm += E.PENALTY.minutes;
     e.cardioMin = cm || null;
     save();
     var after = E.stats(S.entries, plan, today(), firstDay());
@@ -549,12 +552,14 @@
         tr.notes.map(function (t) { return '<div class="alert ' + (tr.cardioMinWeek >= tr.cardioTargetWeek ? 'ok' : 'info') + '">' + esc(t) + '</div>'; }).join('') +
         tr.week.map(function (d, i) {
           return '<details class="wday ' + d.type + (i === ti ? ' today' : '') + '"' + (i === ti ? ' open' : '') + '><summary><b>' + d.day + '</b><span>' + esc(d.type === 'rest' ? 'Rest' : d.title + ' \u00b7 ' + d.minutes + ' min') + '</span><span class="badge ' + d.type + '">' + d.type + '</span></summary>' +
-            (d.type === 'rest' ? '<p class="dim small">' + esc(d.note) + '</p>' : '<div class="thumbs">' + d.exercises.map(function (ex) {
+            (d.type === 'rest' ? '<p class="dim small">' + esc(d.note) + '</p>' : (d.muscles ? '<p class="muscles">' + esc(d.muscles) + '</p>' : '') + '<div class="thumbs">' + d.exercises.map(function (ex) {
               var db = EXDB[ex.id];
               return '<div class="thumb">' + (db ? '<img src="' + db.img[0] + '" alt="">' : '<div class="noimg"></div>') + '<span>' + esc(ex.name) + '</span><small>' + esc(ex.kind === 'cardio' ? ex.minutes + ' min' : ex.sets + ' \u00d7 ' + ex.reps) + '</small></div>';
             }).join('') + '</div>') + '</details>';
         }).join('') +
-        '<p class="hint">Cardio plus strength beats either alone; strength keeps your muscle while you cut ' + cite('\u00a76') + '. Exercise picks and layout ' + guess() + '</p></section>';
+        '<p class="hint">Cardio plus strength beats either alone; strength keeps your muscle while you cut ' + cite('\u00a76') + '. ' +
+        (tr.twicePerWeek ? 'Every muscle group is trained twice a week with at least 48 hours in between ' + cite('T\u00a74') + '. ' : '') +
+        'Sets a week: push ' + tr.weeklySets.push + ', pull ' + tr.weeklySets.pull + ', legs ' + tr.weeklySets.legs + ' ' + cite('T\u00a75') + '. T\u00a7 marks the push/pull research file.</p></section>';
     } else if (planTab === 'meals') {
       var d = pl.meals.days[mealDay];
       html += '<section class="win"><h2>Meals <span class="tag">' + d.total.kcal + ' kcal \u00b7 ' + d.total.protein + ' g protein</span></h2>' +
