@@ -179,4 +179,37 @@ t('meals per day by eating style', () => {
   for (const sex of ['male', 'female']) for (const w of [60, 90, 130]) { const p = { ...base, sex, weightKg: w, goalLossKg: 5, dietStyle: 'fasting', mealsPerDay: 2 }; const n = E.nutrition(p, w);
     E.mealPlan(p, n).days.forEach(d => { const r = d.total.kcal / n.targetKcal; assert.ok(r > 0.85 && r < 1.1, sex + w + ' ' + d.total.kcal + '/' + n.targetKcal); }); }
 });
+t('two-week blocks: dates', () => {
+  // 2026-12-18 is a Friday; its Monday is 2026-12-14
+  assert.strictEqual(E.blockIndex('2026-12-18', '2026-12-18'), 0); assert.strictEqual(E.blockIndex('2026-12-18', '2026-12-27'), 0);
+  assert.strictEqual(E.blockIndex('2026-12-18', '2026-12-28'), 1); assert.strictEqual(E.blockIndex('2026-12-18', '2027-01-11'), 2);
+  assert.strictEqual(E.blockIndex('2026-12-18', '2026-12-01'), 0); assert.strictEqual(E.blockIndex(undefined, '2026-12-01'), 0);
+  assert.deepStrictEqual(E.blockInfo('2026-12-18', '2026-12-30'), { index: 1, start: '2026-12-28', next: '2027-01-11' });
+  const p = { ...base, restDays: [5, 6], createdAt: '2026-12-18' };
+  assert.strictEqual(E.buildPlan(p, 100, { today: '2026-12-28' }).training.block, 1); assert.strictEqual(E.buildPlan(p).training.block, 0);
+});
+t('two-week blocks: workouts change, structure and main lifts do not', () => {
+  for (const equipment of ['none', 'dumbbells', 'gym']) for (const experience of ['beginner', 'trained']) for (const dailyMinutes of [15, 45, 60, 120]) for (const restDays of [[1, 2, 3, 4, 5, 6], [2, 3, 5, 6], [2, 3, 4, 5, 6], [1, 3, 5, 6], [5, 6]]) {
+    const p = { ...base, equipment, experience, dailyMinutes, restDays }, tag = JSON.stringify([equipment, experience, dailyMinutes, restDays]);
+    for (let b = 1; b < 12; b++) {
+      const a = E.training(p, false, b - 1), c = E.training(p, false, b);
+      assert.deepStrictEqual(c.weeklySets, a.weeklySets, tag); assert.strictEqual(c.cardioMinWeek, a.cardioMinWeek);
+      c.week.forEach((d, i) => {
+        assert.deepStrictEqual(d.exercises.map(x => x.key), a.week[i].exercises.map(x => x.key), tag);   // same keys: ticks, XP and history stay valid
+        const ids = d.exercises.map(x => x.id); assert.strictEqual(new Set(ids).size, ids.length, tag + ids);
+        d.exercises.forEach((x, k) => { if (x.main) assert.strictEqual(x.id, a.week[i].exercises[k].id); });
+        if (d.focus) assert.ok(d.exercises.some(x => x.fresh), tag + ' block ' + b + ' ' + d.title + ' has nothing new');
+      });
+    }
+  }
+});
+t('two-week blocks: every movement gets its turn and has photos', () => {
+  global.window = {}; require('../src/exdata.js'); const all = new Set();
+  for (const eq of Object.keys(E.EX)) for (const g of Object.keys(E.EX[eq])) {
+    const list = E.EX[eq][g], seen = new Set();
+    for (let b = 0; b < 12; b++) for (let i = 0; i < 2; i++) seen.add(E.pickMovement(eq, g, i, b)[1]);
+    list.forEach(m => { assert.ok(seen.has(m[1]), eq + g + m[0]); assert.strictEqual(global.window.EXDB[m[1]].img.length, 2); all.add(m[1]); });
+  }
+  assert.strictEqual(all.size, 48);
+});
 console.log(n, 'tests passed');

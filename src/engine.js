@@ -180,39 +180,44 @@
     SETS: { beginner: 3, trained: 4 },                                   // T§5
     REPS: { beginner: '8\u201312', trained: '6\u201312' },               // T§5
     MIN_PER_EXERCISE: { beginner: 8, trained: 10 },                      // T§6 (GUESS: sets + 90 s rests + setup)
+    BLOCK_WEEKS: 2,                                                      // T§8: new exercises every two weeks
     LIFT_SHARE: 0.65, LIFT_CAP_MIN: 50, WARMUP_MIN: 5                    // T§6 (GUESS)
   };
 
   // [label, free-exercise-db id]. Photos + steps come from window.EXDB (public domain).
-  // Best first: the first movement of a group is the main lift (T§2).
+  // The first push, pull and hinge are main lifts and stay; everything else rotates every two weeks (T§8).
   var EX = {
     none: {
-      squat: [['Bodyweight squat', 'Bodyweight_Squat'], ['Split squat', 'Split_Squats']],
-      hinge: [['Glute bridge', 'Butt_Lift_Bridge'], ['Single-leg glute bridge', 'Single_Leg_Glute_Bridge']],
-      push: [['Push-up (on knees if needed)', 'Pushups'], ['Incline push-up', 'Incline_Push-Up']],
+      squat: [['Bodyweight squat', 'Bodyweight_Squat'], ['Split squat', 'Split_Squats'], ['Step-up with knee raise', 'Step-up_with_Knee_Raise']],
+      hinge: [['Glute bridge', 'Butt_Lift_Bridge'], ['Single-leg glute bridge', 'Single_Leg_Glute_Bridge'], ['Glute kickback', 'Glute_Kickback']],
+      push: [['Push-up (on knees if needed)', 'Pushups'], ['Incline push-up', 'Incline_Push-Up'], ['Close-hand push-up (on knees if needed)', 'Push-Ups_-_Close_Triceps_Position']],
       pull: [['Inverted row under a sturdy table', 'Inverted_Row'], ['Inverted row with a towel or straps', 'Inverted_Row_with_Straps']],
       lunge: [['Walking lunge', 'Bodyweight_Walking_Lunge'], ['Reverse lunge', 'Crossover_Reverse_Lunge']],
-      core: [['Plank', 'Plank'], ['Dead bug', 'Dead_Bug']]
+      core: [['Plank', 'Plank'], ['Dead bug', 'Dead_Bug'], ['Side plank', 'Side_Bridge'], ['Reverse crunch', 'Reverse_Crunch'], ['Crunch', 'Crunches']]
     },
     dumbbells: {
-      squat: [['Goblet squat', 'Goblet_Squat'], ['Dumbbell squat', 'Dumbbell_Squat']],
-      hinge: [['Dumbbell Romanian deadlift', 'Stiff-Legged_Dumbbell_Deadlift'], ['Single-leg glute bridge', 'Single_Leg_Glute_Bridge']],
-      push: [['Dumbbell floor press', 'Dumbbell_Floor_Press'], ['Dumbbell shoulder press', 'Dumbbell_Shoulder_Press'], ['Push-up (on knees if needed)', 'Pushups']],
-      pull: [['One-arm dumbbell row', 'One-Arm_Dumbbell_Row'], ['Incline dumbbell row', 'Dumbbell_Incline_Row'], ['Inverted row under a sturdy table', 'Inverted_Row']],
-      lunge: [['Dumbbell split squat', 'Split_Squat_with_Dumbbells'], ['Dumbbell reverse lunge', 'Dumbbell_Rear_Lunge']],
-      core: [['Plank', 'Plank'], ['Farmer\u2019s carry', 'Farmers_Walk']]
+      squat: [['Goblet squat', 'Goblet_Squat'], ['Dumbbell squat', 'Dumbbell_Squat'], ['Dumbbell step-up', 'Dumbbell_Step_Ups']],
+      hinge: [['Dumbbell Romanian deadlift', 'Stiff-Legged_Dumbbell_Deadlift'], ['Single-leg glute bridge', 'Single_Leg_Glute_Bridge'], ['Glute bridge', 'Butt_Lift_Bridge']],
+      push: [['Dumbbell floor press', 'Dumbbell_Floor_Press'], ['Dumbbell shoulder press', 'Dumbbell_Shoulder_Press'], ['Push-up (on knees if needed)', 'Pushups'],
+             ['Incline dumbbell press', 'Incline_Dumbbell_Press'], ['Arnold press', 'Arnold_Dumbbell_Press'], ['Incline push-up', 'Incline_Push-Up']],
+      pull: [['One-arm dumbbell row', 'One-Arm_Dumbbell_Row'], ['Incline dumbbell row', 'Dumbbell_Incline_Row'], ['Inverted row under a sturdy table', 'Inverted_Row'], ['Bent-over dumbbell row', 'Bent_Over_Two-Dumbbell_Row']],
+      lunge: [['Dumbbell split squat', 'Split_Squat_with_Dumbbells'], ['Dumbbell reverse lunge', 'Dumbbell_Rear_Lunge'], ['Dumbbell lunge', 'Dumbbell_Lunges']],
+      core: [['Plank', 'Plank'], ['Farmer\u2019s carry', 'Farmers_Walk'], ['Side plank', 'Side_Bridge'], ['Dead bug', 'Dead_Bug'], ['Reverse crunch', 'Reverse_Crunch']]
     },
     gym: {
-      squat: [['Barbell squat', 'Barbell_Squat'], ['Leg press', 'Leg_Press']],
-      hinge: [['Romanian deadlift', 'Romanian_Deadlift'], ['Hip thrust', 'Barbell_Hip_Thrust']],
-      push: [['Bench press', 'Barbell_Bench_Press_-_Medium_Grip'], ['Overhead press', 'Standing_Military_Press'], ['Dumbbell floor press', 'Dumbbell_Floor_Press']],
-      pull: [['Lat pulldown', 'Wide-Grip_Lat_Pulldown'], ['Seated cable row', 'Seated_Cable_Rows'], ['One-arm dumbbell row', 'One-Arm_Dumbbell_Row']],
-      lunge: [['Walking lunge', 'Barbell_Walking_Lunge'], ['Dumbbell split squat', 'Split_Squat_with_Dumbbells']],
-      core: [['Cable crunch', 'Cable_Crunch'], ['Hanging leg raise', 'Hanging_Leg_Raise']]
+      squat: [['Barbell squat', 'Barbell_Squat'], ['Leg press', 'Leg_Press'], ['Goblet squat', 'Goblet_Squat'], ['Hack squat machine', 'Hack_Squat'], ['Dumbbell step-up', 'Dumbbell_Step_Ups']],
+      hinge: [['Romanian deadlift', 'Romanian_Deadlift'], ['Hip thrust', 'Barbell_Hip_Thrust'], ['Lying leg curl', 'Lying_Leg_Curls'], ['Cable pull-through', 'Pull_Through']],
+      push: [['Bench press', 'Barbell_Bench_Press_-_Medium_Grip'], ['Overhead press', 'Standing_Military_Press'], ['Dumbbell floor press', 'Dumbbell_Floor_Press'],
+             ['Incline dumbbell press', 'Incline_Dumbbell_Press'], ['Dumbbell shoulder press', 'Dumbbell_Shoulder_Press'], ['Push-up (on knees if needed)', 'Pushups']],
+      pull: [['Lat pulldown', 'Wide-Grip_Lat_Pulldown'], ['Seated cable row', 'Seated_Cable_Rows'], ['One-arm dumbbell row', 'One-Arm_Dumbbell_Row'],
+             ['Close-grip pulldown', 'Close-Grip_Front_Lat_Pulldown'], ['Incline dumbbell row', 'Dumbbell_Incline_Row'], ['Inverted row on a bar', 'Inverted_Row']],
+      lunge: [['Walking lunge', 'Barbell_Walking_Lunge'], ['Dumbbell split squat', 'Split_Squat_with_Dumbbells'], ['Dumbbell reverse lunge', 'Dumbbell_Rear_Lunge']],
+      core: [['Cable crunch', 'Cable_Crunch'], ['Hanging leg raise', 'Hanging_Leg_Raise'], ['Plank', 'Plank'], ['Farmer\u2019s carry', 'Farmers_Walk'], ['Side plank', 'Side_Bridge']]
     }
   };
-  var BODYWEIGHT = { Pushups: 1, 'Incline_Push-Up': 1, Inverted_Row: 1, Inverted_Row_with_Straps: 1, Single_Leg_Glute_Bridge: 1, Plank: 1, Dead_Bug: 1, Hanging_Leg_Raise: 1 };
-  var CORE_BY_REPS = { Cable_Crunch: 1, Hanging_Leg_Raise: 1, Dead_Bug: 1 };   // counted in reps, not held for time
+  var BODYWEIGHT = { Pushups: 1, 'Incline_Push-Up': 1, Inverted_Row: 1, Inverted_Row_with_Straps: 1, Single_Leg_Glute_Bridge: 1, Plank: 1, Dead_Bug: 1, Hanging_Leg_Raise: 1,
+    'Push-Ups_-_Close_Triceps_Position': 1, Butt_Lift_Bridge: 1, Glute_Kickback: 1, Side_Bridge: 1, Reverse_Crunch: 1, Crunches: 1 };
+  var CORE_BY_REPS = { Cable_Crunch: 1, Hanging_Leg_Raise: 1, Dead_Bug: 1, Reverse_Crunch: 1, Crunches: 1 };   // counted in reps, not held for time
 
   /* Day templates, T§3. `slots` are in priority order: a short session keeps the first ones.
    * [movement group, index into that group's list]. `hits` = muscle groups that need recovery. */
@@ -292,31 +297,61 @@
     return null;   // not reachable: the last option of every split fits any week (tested)
   }
 
+  /* Two-week blocks, T§8. Blocks start on the Monday of the week the account was made, so new
+   * exercises always arrive on a Monday. The order is fixed, never random: the same date always
+   * gives the same workout, and a movement comes back with its last weight. */
+  var MAIN_LIFT = { push: 1, pull: 1, hinge: 1 };
+  // With only two movements in a group there is nothing to rotate around a main lift, so both alternate.
+  function hasMainLift(eq, group) { return !!MAIN_LIFT[group] && EX[eq][group].length > 2; }
+  function blockIndex(createdAt, date) {
+    if (!createdAt || !date) return 0;
+    var days = dayDiff(addDays(createdAt, -weekdayOf(createdAt)), date);
+    return Math.max(0, Math.floor(days / (7 * T.BLOCK_WEEKS)));
+  }
+  function blockInfo(createdAt, date) {
+    var b = blockIndex(createdAt, date), len = 7 * T.BLOCK_WEEKS, start = addDays(createdAt, -weekdayOf(createdAt) + b * len);
+    return { index: b, start: start, next: addDays(start, len) };
+  }
+  // The movement in slot i of a group during a block, or undefined when the group is too small.
+  function pickMovement(eq, group, i, block) {
+    var list = EX[eq][group];
+    if (i >= list.length) return undefined;
+    if (hasMainLift(eq, group)) {
+      if (i === 0) return list[0];
+      list = list.slice(1); i--;
+    }
+    // A step of 2 swaps both rotating slots of a day at once, and with an odd pool it still reaches every movement.
+    var stepBy = list.length > 2 && list.length % 2 ? 2 : 1;
+    return list[(i + block * stepBy) % list.length];
+  }
+
   function cardioPick(p, eq) {
     if (CARDIO_TYPES[p.cardioType]) return CARDIO_TYPES[p.cardioType];
     return eq === 'gym' ? CARDIO_TYPES.incline : CARDIO_TYPES.walk;
   }
 
   // Exercises for one strength day that fit in `mins`, plus the minutes they take. T§5, T§6
-  function liftBlock(kind, eq, trained, mins) {
+  function liftBlock(kind, eq, trained, mins, block) {
     var level = trained ? 'trained' : 'beginner', circuit = mins < 20;
-    var slots = DAYS[kind].slots.filter(function (s) { return EX[eq][s[0]][s[1]]; });
+    var slots = DAYS[kind].slots.filter(function (s) { return pickMovement(eq, s[0], s[1], block); });
     var perEx = T.MIN_PER_EXERCISE[level];
     var budget = Math.min(mins * T.LIFT_SHARE, T.LIFT_CAP_MIN);
     var n = circuit ? 3 : clamp(Math.floor((budget - T.WARMUP_MIN) / perEx), 3, slots.length);
     var sets = circuit ? (mins < 15 ? 2 : 3) : mins < 30 ? 2 : mins < 35 ? 3 : T.SETS[level];
     var exs = slots.slice(0, n).map(function (s) {
-      var pick = EX[eq][s[0]][s[1]], isCore = s[0] === 'core', reps;
+      var pick = pickMovement(eq, s[0], s[1], block), isCore = s[0] === 'core', reps;
       if (!isCore) reps = circuit ? '10\u201312' : T.REPS[level];
       else if (CORE_BY_REPS[pick[1]]) reps = '10\u201315 reps';
       else reps = circuit ? '30 s' : trained ? '30\u201360 s' : '20\u201340 s';
-      return { key: s[0] + ['', 'b', 'c'][s[1]], id: pick[1], name: pick[0], kind: isCore ? 'core' : 'lift', group: s[0],
+      return { key: s[0] + ['', 'b', 'c'][s[1]], id: pick[1], name: pick[0], kind: isCore ? 'core' : 'lift', group: s[0], main: hasMainLift(eq, s[0]) && s[1] === 0,
         sets: sets, reps: reps, weighted: eq !== 'none' && !BODYWEIGHT[pick[1]] };
     });
     return { exercises: exs, minutes: Math.min(mins, T.WARMUP_MIN + n * perEx), circuit: circuit };
   }
 
-  function training(p, maintenance) {
+  // block = two-week block number, see blockIndex.
+  function training(p, maintenance, block) {
+    block = block || 0;
     var active = activeDays(p);
     var mins = clamp(Math.round(p.dailyMinutes), 10, 180);
     var eq = EX[p.equipment] ? p.equipment : 'none';
@@ -333,14 +368,18 @@
         continue;
       }
       if (kindOn[d]) {
-        var def = DAYS[kindOn[d]], block = liftBlock(kindOn[d], eq, trained, mins), exs = block.exercises;
+        var def = DAYS[kindOn[d]], lift = liftBlock(kindOn[d], eq, trained, mins, block), exs = lift.exercises;
+        if (block > 0) {
+          var before = liftBlock(kindOn[d], eq, trained, mins, block - 1).exercises.map(function (x) { return x.id; });
+          exs.forEach(function (x) { x.fresh = before.indexOf(x.id) === -1; });
+        }
         exs.forEach(function (x) { if (x.kind === 'lift') weeklySets[x.group === 'push' || x.group === 'pull' ? x.group : 'legs'] += x.sets; });
-        var cm = mins - block.minutes >= 10 ? mins - block.minutes : 0;
+        var cm = mins - lift.minutes >= 10 ? mins - lift.minutes : 0;
         // Cardio goes after the lifts: strength first keeps strength gains (T§6).
         if (cm) exs.push({ key: 'finisher', id: cardio[1], name: cardio[0] + ' finisher', kind: 'cardio', minutes: cm, intensity: 'moderate' });
         cardioTotal += cm;
         week.push({ day: DAY_NAMES[d], idx: d, type: 'strength', focus: kindOn[d], title: def.title, muscles: def.muscles,
-          note: block.circuit ? 'Circuit: do one set of each, then repeat. Little rest.' : 'Warm up 5 min. Rest about ' + T.REST_SEC + ' s between sets. Stop each set with 1\u20133 reps left in the tank.',
+          note: lift.circuit ? 'Circuit: do one set of each, then repeat. Little rest.' : 'Warm up 5 min. Rest about ' + T.REST_SEC + ' s between sets. Stop each set with 1\u20133 reps left in the tank.',
           exercises: exs, cardioMin: cm, minutes: mins });
       } else {
         var intervals = trained && cardioNo % 2 === 1 && mins >= 20;
@@ -359,7 +398,7 @@
     else notes.push('Your schedule gives ' + cardioTotal + ' min of cardio a week, which meets the ' + target + ' min target (\u00a76).');
     if (strengthCount < C.STRENGTH_SESSIONS_MIN) notes.push('Only ' + strengthCount + ' strength session a week. Two or more help keep muscle while you lose fat (\u00a76).');
     else if (sched.fallback) notes.push('Your training days are back to back, so some muscles are trained only once a week. Put a rest day between them to train everything twice (T\u00a74).');
-    return { week: week, cardioMinWeek: cardioTotal, strengthPerWeek: strengthCount, cardioTargetWeek: target, weeklySets: weeklySets,
+    return { week: week, block: block, cardioMinWeek: cardioTotal, strengthPerWeek: strengthCount, cardioTargetWeek: target, weeklySets: weeklySets,
              twicePerWeek: strengthCount >= 2 && !sched.fallback, notes: notes };
   }
 
@@ -697,7 +736,7 @@
       bmi: round(bmi(cur, p.heightCm), 1), bmiClass: bmiClass(bmi(cur, p.heightCm)),
       goalWeightKg: round(goalW, 1), remainingKg: round(remaining, 1),
       nutrition: nut, projection: projection(cur, remaining, nut), milestones: milestones(p.weightKg),
-      training: training(p, maintenance), meals: mealPlan(p, nut)
+      training: training(p, maintenance, blockIndex(p.createdAt, opts && opts.today)), maintenance: maintenance, meals: mealPlan(p, nut)
     };
   }
 
@@ -705,6 +744,6 @@
     nutrition: nutrition, projection: projection, milestones: milestones, training: training, mealPlan: mealPlan,
     trend: trend, analyze: analyze, questStatus: questStatus, xpForEntry: xpForEntry, levelFromXp: levelFromXp,
     stats: stats, streak: streak, buildPlan: buildPlan, workoutDone: workoutDone, dayPlanFor: dayPlanFor, penaltyFor: penaltyFor, weekdayOf: weekdayOf,
-    activeDays: activeDays, T: T, EX: EX, DAYS: DAYS, smallestGap: smallestGap, CARDIO_TYPES: CARDIO_TYPES, PENALTY: PENALTY, DAY_NAMES: DAY_NAMES, addDays: addDays, round: round, FOODS: FOODS };
+    activeDays: activeDays, T: T, EX: EX, DAYS: DAYS, smallestGap: smallestGap, blockIndex: blockIndex, blockInfo: blockInfo, pickMovement: pickMovement, CARDIO_TYPES: CARDIO_TYPES, PENALTY: PENALTY, DAY_NAMES: DAY_NAMES, addDays: addDays, round: round, FOODS: FOODS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(this);
