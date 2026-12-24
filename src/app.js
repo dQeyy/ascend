@@ -111,12 +111,18 @@
   function ctx() {
     var es = Object.keys(S.entries).sort().map(function (k) { return S.entries[k]; });
     var a = E.analyze(S.profile, es, today());
-    var plan = E.buildPlan(S.profile, a.currentKg, { maintenance: !!S.maintenance });
+    var plan = E.buildPlan(S.profile, a.currentKg, { maintenance: !!S.maintenance, today: today() });
     // A new schedule replaces today's list, unless today's workout is already finished.
     var te = S.entries[today()], tp = plan.training.week[E.weekdayOf(today())];
     if (te && te.keys && E.dayPlanFor(tp, te, false) === tp) te.keys = tp.exercises.map(function (x) { return x.key; });
     var st = E.stats(S.entries, plan, today(), firstDay());
-    return { es: es, a: a, plan: plan, st: st };
+    // Exercises change every two weeks, so a past day shows the block it belongs to.
+    var weeks = {}; weeks[plan.training.block] = plan.training.week;
+    var weekOf = function (d) {
+      var b = E.blockIndex(S.profile.createdAt, d);
+      return weeks[b] || (weeks[b] = E.training(S.profile, plan.maintenance, b).week);
+    };
+    return { es: es, a: a, plan: plan, st: st, weekOf: weekOf };
   }
   function entry(d, plan) {
     var e = S.entries[d] || (S.entries[d] = cleanEntry({}, d));
@@ -364,7 +370,7 @@
   // How much of a day's quest is done: {got, total, pct, rest}.
   function dayProgress(d, x) {
     var pl = x.plan, meals = pl.meals.days[E.weekdayOf(d)].meals;
-    var e = S.entries[d] || cleanEntry({}, d), done = e.done || {}, dp = E.dayPlanFor(pl.training.week[E.weekdayOf(d)], e, d < today());
+    var e = S.entries[d] || cleanEntry({}, d), done = e.done || {}, dp = E.dayPlanFor(x.weekOf(d)[E.weekdayOf(d)], e, d < today());
     var pen = E.penaltyFor(d, pl.training.week, S.entries, firstDay());
     var q = E.questStatus(e, pl.nutrition, dp, meals);
     var total = dp.exercises.length + meals.length + 2 + (dp.type === 'rest' ? 1 : 0) + (pen ? 1 : 0);
@@ -419,7 +425,8 @@
     if (dp.type === 'rest') {
       html += '<p class="dim">' + esc(dp.note) + '</p>' + tick('restOk', 'Rested or did an easy walk', e.restOk);
     } else {
-      html += '<p class="hint">' + esc(dp.note) + ' Tap the square when you finish each one.</p>' + dp.exercises.map(function (ex) {
+      html += '<p class="hint">' + esc(dp.note) + ' Tap the square when you finish each one.</p>' +
+        (isToday && dp.exercises.some(function (ex) { return ex.fresh; }) && E.blockInfo(S.profile.createdAt, day).start > E.addDays(day, -7) ? '<div class="alert info">New two-week block. Exercises marked NEW replace the old ones. Start light and learn the move first.</div>' : '') + dp.exercises.map(function (ex) {
         return card(ex, !!done[ex.key], ex.weighted ? (e.weights[ex.id] != null ? e.weights[ex.id] : null) : undefined);
       }).join('');
     }
@@ -437,6 +444,7 @@
     return html;
   }
 
+  function exTag(ex) { return ex.main ? ' <span class="extag main">Main lift</span>' : ex.fresh ? ' <span class="extag">New</span>' : ''; }
   function card(ex, on, weight, cls) {
     var db = EXDB[ex.id], img = db ? '<div class="photo"><img src="' + db.img[0] + '" alt=""><img src="' + db.img[1] + '" alt="" class="f2"></div>' : '<div class="photo none"></div>';
     var dose = !ex.id ? '' : ex.kind === 'cardio' ? ex.minutes + ' min' + (ex.intensity === 'intervals' ? ' \u00b7 intervals' : ' \u00b7 moderate pace') : ex.sets + ' sets \u00d7 ' + ex.reps + (ex.kind === 'core' ? '' : ' reps');
@@ -447,7 +455,7 @@
         '<span class="whint">' + (last != null ? 'Last: ' + esc(wOut(last)) + '. Easy? Add a little.' : 'Use a weight that leaves 1\u20133 reps in the tank.') + '</span></div>';
     }
     var steps = db && db.steps.length ? '<details><summary>How to</summary><ol>' + db.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></details>' : '';
-    return '<div class="excard' + (on ? ' on' : '') + (cls ? ' ' + cls : '') + '">' + img + '<div class="exbody"><div class="exname">' + esc(ex.name) + '</div><div class="dose">' + esc(dose) + '</div>' + steps + '</div>' +
+    return '<div class="excard' + (on ? ' on' : '') + (cls ? ' ' + cls : '') + '">' + img + '<div class="exbody"><div class="exname">' + esc(ex.name) + exTag(ex) + '</div><div class="dose">' + esc(dose) + '</div>' + steps + '</div>' +
       '<button class="tickbtn" data-ex-key="' + esc(ex.key) + '" aria-label="Mark ' + esc(ex.name) + ' done">' + ICON.check + '</button>' + wHtml + '</div>';
   }
   function tick(key, label, on) { return '<button class="mealrow' + (on ? ' on' : '') + '" data-flag="' + key + '"><span class="box">' + ICON.check + '</span><span class="mtxt"><b>' + esc(label) + '</b></span></button>'; }
@@ -544,17 +552,27 @@
   }
 
   /* ---------- PLAN ---------- */
+  function blockCard() {
+    var info = E.blockInfo(S.profile.createdAt, today()), names = [];
+    E.training(S.profile, false, info.index + 1).week.forEach(function (d) {
+      d.exercises.forEach(function (ex) { if (ex.fresh && names.indexOf(ex.name) === -1) names.push(ex.name); });
+    });
+    return '<div class="blockcard"><div class="sys">Block ' + (info.index + 1) + ' \u00b7 new exercises every 2 weeks</div>' +
+      '<p>Next change: <b>' + esc(prettyDate(info.next)) + '</b></p>' + (names.length ? '<p class="small dim">Coming in: ' + esc(names.join(', ')) + '.</p>' : '') +
+      '<p class="small dim">Main lifts stay so you can keep adding weight or reps, which is what keeps muscles growing ' + cite('T\u00a78') + '.</p></div>';
+  }
   function planView() {
     var x = ctx(), pl = x.plan, n = pl.nutrition, tr = pl.training, ti = E.weekdayOf(today());
     var html = seg('planTab', [['training', 'Training'], ['meals', 'Meals'], ['numbers', 'Numbers']], planTab);
     if (planTab === 'training') {
       html += '<section class="win"><h2>This week <span class="tag">' + tr.cardioMinWeek + ' min cardio \u00b7 ' + tr.strengthPerWeek + '\u00d7 strength</span></h2>' +
         tr.notes.map(function (t) { return '<div class="alert ' + (tr.cardioMinWeek >= tr.cardioTargetWeek ? 'ok' : 'info') + '">' + esc(t) + '</div>'; }).join('') +
+        blockCard() +
         tr.week.map(function (d, i) {
           return '<details class="wday ' + d.type + (i === ti ? ' today' : '') + '"' + (i === ti ? ' open' : '') + '><summary><b>' + d.day + '</b><span>' + esc(d.type === 'rest' ? 'Rest' : d.title + ' \u00b7 ' + d.minutes + ' min') + '</span><span class="badge ' + d.type + '">' + d.type + '</span></summary>' +
             (d.type === 'rest' ? '<p class="dim small">' + esc(d.note) + '</p>' : (d.muscles ? '<p class="muscles">' + esc(d.muscles) + '</p>' : '') + '<div class="thumbs">' + d.exercises.map(function (ex) {
               var db = EXDB[ex.id];
-              return '<div class="thumb">' + (db ? '<img src="' + db.img[0] + '" alt="">' : '<div class="noimg"></div>') + '<span>' + esc(ex.name) + '</span><small>' + esc(ex.kind === 'cardio' ? ex.minutes + ' min' : ex.sets + ' \u00d7 ' + ex.reps) + '</small></div>';
+              return '<div class="thumb">' + (db ? '<img src="' + db.img[0] + '" alt="">' : '<div class="noimg"></div>') + '<span>' + esc(ex.name) + exTag(ex) + '</span><small>' + esc(ex.kind === 'cardio' ? ex.minutes + ' min' : ex.sets + ' \u00d7 ' + ex.reps) + '</small></div>';
             }).join('') + '</div>') + '</details>';
         }).join('') +
         '<p class="hint">Cardio plus strength beats either alone; strength keeps your muscle while you cut ' + cite('\u00a76') + '. ' +
